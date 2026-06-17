@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>X Archive Console</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Local X Archive</p>
+          <h1>归档控制台</h1>
+        </div>
+        <div class="stats" id="stats">
+          <span>posts 0</span>
+          <span>jobs 0</span>
+        </div>
+      </header>
+
+      <section class="workspace">
+        <div class="controls">
+          <section class="panel browser-panel">
+            <div class="panel-title">
+              <h2>浏览器</h2>
+              <button id="refresh" class="ghost" type="button">刷新</button>
+            </div>
+            <div class="grid two">
+              <label>
+                Browser
+                <input id="browser-label" value="Microsoft Edge" disabled>
+              </label>
+              <label>
+                Slow mo
+                <input id="slow-mo-ms" type="number" min="0" step="50" value="120">
+              </label>
+            </div>
+            <label>
+              Profile dir
+              <input id="profile-dir" value="profiles/edge-persistent">
+            </label>
+            <label>
+              保存根目录
+              <input id="save-root" placeholder="留空则使用项目 data/ 和 exports/">
+            </label>
+            <label class="check">
+              <input id="headless" type="checkbox">
+              <span>后台运行，不弹浏览器窗口</span>
+            </label>
+            <div class="grid two option-grid">
+              <label class="check">
+                <input id="download-media" type="checkbox" checked>
+                <span>保存图片</span>
+              </label>
+              <label class="check">
+                <input id="include-comments" type="checkbox">
+                <span>保存评论</span>
+              </label>
+              <label>
+                评论数量
+                <input id="max-comments" type="number" min="1" step="1" value="20">
+              </label>
+            </div>
+            <div class="actions">
+              <button id="init-profile" type="button">打开登录窗口</button>
+              <button id="send-enter" class="secondary" type="button">发送 Enter</button>
+            </div>
+          </section>
+
+          <section class="panel primary-crawl">
+            <div class="panel-title">
+              <h2>账号主页</h2>
+            </div>
+            <label>
+              X account homepage
+              <input id="account-url" placeholder="https://x.com/openai">
+            </label>
+            <div class="grid two">
+              <label>
+                Min views
+                <input id="min-views" type="number" min="0" step="1" inputmode="numeric" value="5000" placeholder="例如 5000">
+              </label>
+              <label>
+                Candidate limit
+                <input id="limit" type="number" min="1" value="80">
+              </label>
+              <label>
+                Lookback days
+                <input id="lookback-days" type="number" min="1" value="365">
+              </label>
+              <label>
+                Window days
+                <input id="window-days" type="number" min="1" value="30">
+              </label>
+            </div>
+            <div class="actions">
+              <button id="crawl-homepage" type="button">开始采集</button>
+              <button id="resume" class="secondary" type="button">继续未完成</button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-title">
+              <h2>单帖补采</h2>
+            </div>
+            <label>
+              URL
+              <input id="post-url" placeholder="https://x.com/handle/status/123">
+            </label>
+            <button id="crawl-url" type="button">采集单帖</button>
+          </section>
+
+          <section class="panel compact-actions">
+            <button id="auto" class="secondary" type="button">Auto</button>
+            <button id="rank" class="secondary" type="button">Rank</button>
+            <button id="verify" class="secondary" type="button">Verify</button>
+          </section>
+        </div>
+
+        <div class="monitor">
+          <section class="runs panel">
+            <div class="panel-title">
+              <h2>运行</h2>
+              <button id="kill-run" class="danger" type="button">停止</button>
+            </div>
+            <div id="run-list" class="run-list"></div>
+          </section>
+
+          <section class="log panel">
+            <div class="panel-title">
+              <h2>日志</h2>
+              <span id="selected-run">未选择</span>
+            </div>
+            <pre id="log-output"></pre>
+          </section>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

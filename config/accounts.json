@@ -1,0 +1,29 @@
+{
+  "accounts": [],
+  "_accounts_example": [
+    "elonmusk",
+    { "handle": "OpenAI", "top": 15, "lookbackDays": 60 }
+  ],
+  "autoDefaults": {
+    "lookbackDays": 30,
+    "top": 10
+  },
+  "defaults": {
+    "windowDays": 7,
+    "limit": 5,
+    "maxDiscoveryScrolls": 6,
+    "maxRetries": 2,
+    "slowMoMs": 120,
+    "minDelayMs": 1800,
+    "maxDelayMs": 5200,
+    "browserChannel": "msedge",
+    "profileDir": "profiles/edge-persistent",
+    "headless": false,
+    "markdownRoot": "E:\\00_Phil\\Philthink\\待整理\\收集资料\\2026-06-14-社媒文章封面原文",
+    "rankingRoot": "E:\\00_Phil\\Philthink\\待整理\\收集资料\\2026-06-14-社媒文章封面原文\\_rankings",
+    "minViews": 5000,
+    "searchMode": "live",
+    "downloadMedia": true,
+    "includeFirstComment": false
+  }
+}

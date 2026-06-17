@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>X Ketch</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header>
+      <img class="mark" src="icons/icon48.png" alt="" width="38" height="38">
+      <div>
+        <h1>X Ketch</h1>
+        <p>使用当前已登录 Edge 页面</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel">
+        <div class="row">
+          <span>本地服务</span>
+          <strong id="serviceState">检测中</strong>
+        </div>
+        <div class="row">
+          <span>当前页面</span>
+          <strong id="pageState">检测中</strong>
+        </div>
+        <div class="row">
+          <span>后台任务</span>
+          <strong id="runState">检测中</strong>
+        </div>
+      </section>
+
+      <section class="panel controls">
+        <label>
+          最低曝光数
+          <input id="minViews" type="number" min="0" step="1" inputmode="numeric" value="0" placeholder="0 表示不限">
+        </label>
+        <label>
+          最低评论数
+          <input id="minReplies" type="number" min="0" step="1" inputmode="numeric" value="0" placeholder="0 表示不限">
+        </label>
+      </section>
+
+      <section class="actions">
+        <button id="startContinuous" class="primary" type="button">后台自动抓取</button>
+        <button id="stopContinuous" class="danger" type="button">停止后台任务</button>
+        <button id="openConsole" type="button">打开本地控制台</button>
+      </section>
+
+      <section class="panel">
+        <div id="status" class="status">先打开已登录的 X 页面，再点后台自动抓取。</div>
+        <pre id="log"></pre>
+      </section>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

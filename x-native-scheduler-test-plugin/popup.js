@@ -17,6 +17,15 @@ const STORAGE_KEYS = {
   replyRunState: "xns.replyRunState"
 };
 const DEFAULT_TIMEZONE_KEY = "xns.preferences.defaultTimezone";
+const QUICK_TIMEZONE_IDS = [
+  "Asia/Shanghai",
+  "America/Los_Angeles",
+  "America/New_York",
+  "Europe/London",
+  "Asia/Tokyo",
+  "Asia/Singapore",
+  "Australia/Sydney"
+];
 
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const MAX_RUN_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -105,6 +114,8 @@ const els = {
   deliveryModeGroup: document.getElementById("deliveryModeGroup"),
   manualScheduleGroup: document.getElementById("manualScheduleGroup"),
   timezoneSearch: document.getElementById("timezoneSearch"),
+  timezoneResults: document.getElementById("timezoneResults"),
+  timezoneQuickPicks: document.getElementById("timezoneQuickPicks"),
   targetTimezone: document.getElementById("targetTimezone"),
   targetTimezoneLabel: document.getElementById("targetTimezoneLabel"),
   browserTimezoneLabel: document.getElementById("browserTimezoneLabel"),
@@ -163,6 +174,7 @@ init();
 
 async function init() {
   renderTimezoneOptions();
+  renderTimezoneQuickPicks();
   setDefaultTimes();
   await restoreState();
   applyWorkspaceMode({ persist: false });
@@ -173,6 +185,7 @@ async function init() {
   renderQueue({ validateMedia: false, silent: true });
   updateComposerState();
   updateTimezoneSummary();
+  renderTimezoneQuickPicks();
   updateSavedTimezoneHint();
   updateFirstDayStartHint();
   await renderRunState();
@@ -213,6 +226,25 @@ function bindEvents() {
   });
   els.source.addEventListener("paste", handleSourcePaste);
   els.timezoneSearch.addEventListener("input", () => renderTimezoneOptions(els.timezoneSearch.value));
+  els.timezoneSearch.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      hideTimezoneResults();
+      return;
+    }
+    if (event.key !== "Enter") return;
+    const firstResult = els.timezoneResults.querySelector("[data-timezone]");
+    if (!firstResult) return;
+    event.preventDefault();
+    selectTargetTimezone(firstResult.dataset.timezone);
+  });
+  els.timezoneResults.addEventListener("click", event => {
+    const button = event.target.closest("[data-timezone]");
+    if (button) selectTargetTimezone(button.dataset.timezone);
+  });
+  els.timezoneQuickPicks.addEventListener("click", event => {
+    const button = event.target.closest("[data-timezone]");
+    if (button) selectTargetTimezone(button.dataset.timezone);
+  });
 
   els.manualScheduledAt.addEventListener("change", () => {
     schedulePersistState();
@@ -240,6 +272,7 @@ function bindEvents() {
       updateTimezoneSummary();
       updateSavedTimezoneHint();
       updateFirstDayStartHint();
+      if (input === els.targetTimezone) renderTimezoneQuickPicks();
       renderQueue({ validateMedia: false, silent: true });
       schedulePersistState();
     });
@@ -255,6 +288,7 @@ function bindEvents() {
   document.addEventListener("click", event => {
     if (event.target === els.emojiButton || els.emojiPanel.contains(event.target)) return;
     closeEmojiPanel();
+    if (!event.target.closest(".timezone-picker")) hideTimezoneResults();
   });
 
   els.manualMediaPreview.addEventListener("click", event => {
@@ -300,6 +334,7 @@ async function restoreState() {
   const options = saved[STORAGE_KEYS.options] || {};
   savedDefaultTimezone = getValidTimezoneOrEmpty(saved[DEFAULT_TIMEZONE_KEY]);
   els.targetTimezone.value = savedDefaultTimezone || options.targetTimezone || "Asia/Shanghai";
+  renderTimezoneQuickPicks();
   setDeliveryMode(options.deliveryMode || "schedule");
   if (options.manualScheduledAt) els.manualScheduledAt.value = toDateTimePlaceholderFormat(options.manualScheduledAt);
   if (options.scheduleMode) els.scheduleMode.value = options.scheduleMode;
@@ -806,6 +841,7 @@ async function resetPluginState() {
   renderQueue({ validateMedia: false, silent: true });
   updateComposerState();
   updateTimezoneSummary();
+  renderTimezoneQuickPicks();
   updateSavedTimezoneHint();
   updateFirstDayStartHint();
   els.log.textContent = "";
@@ -1781,22 +1817,45 @@ function parseLoosePosts(raw) {
 
 function renderTimezoneOptions(query = "") {
   const now = Date.now();
-  const current = els.targetTimezone.value || "Asia/Shanghai";
   const needle = String(query || "").trim().toLowerCase();
-  const matches = XnsTimezone.TIMEZONE_OPTIONS.filter((option) => {
-    if (!needle) return true;
-    const label = XnsTimezone.formatZoneLabel(option.id, now);
-    return [option.id, option.city, label, ...(option.aliases || [])]
-      .some((value) => String(value).toLowerCase().includes(needle));
-  });
-  const selectedOption = XnsTimezone.TIMEZONE_OPTIONS.find((option) => option.id === current);
-  const options = selectedOption && !matches.some((option) => option.id === current)
-    ? [selectedOption, ...matches]
-    : matches;
-  els.targetTimezone.innerHTML = options.map((option) => (
-    `<option value="${escapeHtml(option.id)}">${escapeHtml(XnsTimezone.formatZoneLabel(option.id, now))} — ${escapeHtml(option.id)}</option>`
-  )).join("");
-  if (options.some((option) => option.id === current)) els.targetTimezone.value = current;
+  if (!needle) {
+    hideTimezoneResults();
+    return;
+  }
+  const matches = XnsTimezone.searchTimezoneOptions(needle, { limit: 12, epochMs: now });
+  els.timezoneResults.innerHTML = matches.length
+    ? matches.map((option) => (
+      `<button class="timezone-result" type="button" role="option" data-timezone="${escapeHtml(option.id)}">${escapeHtml(XnsTimezone.formatZoneLabel(option.id, now))} — ${escapeHtml(option.id)}</button>`
+    )).join("")
+    : '<div class="timezone-result-empty">没有匹配时区，请尝试城市英文名或 UTC 偏移。</div>';
+  els.timezoneResults.hidden = false;
+  els.timezoneSearch.setAttribute("aria-expanded", "true");
+}
+
+function renderTimezoneQuickPicks() {
+  const ids = [...new Set([
+    ...(savedDefaultTimezone ? [savedDefaultTimezone] : []),
+    ...QUICK_TIMEZONE_IDS
+  ])];
+  const current = els.targetTimezone.value || "Asia/Shanghai";
+  els.timezoneQuickPicks.innerHTML = ids.map((id, index) => {
+    const option = XnsTimezone.TIMEZONE_OPTIONS.find((candidate) => candidate.id === id);
+    const city = option?.city || id.split("/").pop().replaceAll("_", " ");
+    const isSaved = savedDefaultTimezone && id === savedDefaultTimezone && index === 0;
+    return `<button class="timezone-chip${id === current ? " is-selected" : ""}" type="button" data-timezone="${escapeHtml(id)}" title="${escapeHtml(XnsTimezone.formatZoneLabel(id))} · ${escapeHtml(id)}">${isSaved ? "默认 · " : ""}${escapeHtml(city)}</button>`;
+  }).join("");
+}
+
+function selectTargetTimezone(timezone) {
+  els.targetTimezone.value = XnsTimezone.assertTimeZone(timezone);
+  els.timezoneSearch.value = "";
+  hideTimezoneResults();
+  els.targetTimezone.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function hideTimezoneResults() {
+  els.timezoneResults.hidden = true;
+  els.timezoneSearch.setAttribute("aria-expanded", "false");
 }
 
 function updateTimezoneSummary() {
@@ -1815,6 +1874,7 @@ async function saveDefaultTimezone() {
   const timezone = getTargetTimezone();
   await chrome.storage.local.set({ [DEFAULT_TIMEZONE_KEY]: timezone });
   savedDefaultTimezone = timezone;
+  renderTimezoneQuickPicks();
   updateSavedTimezoneHint();
   setStatus(`已保存默认时区：${XnsTimezone.formatZoneLabel(timezone)} · ${timezone}`, "success");
 }

@@ -803,6 +803,76 @@
         flex: 1 1 auto;
       }
 
+      .timezone-control {
+        display: grid;
+        gap: 8px;
+      }
+
+      .timezone-picker {
+        position: relative;
+      }
+
+      .timezone-results {
+        position: absolute;
+        z-index: 80;
+        top: calc(100% + 5px);
+        right: 0;
+        left: 0;
+        display: grid;
+        max-height: 300px;
+        overflow: auto;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: 0 14px 34px rgba(15, 20, 25, .16);
+      }
+
+      .timezone-results[hidden] {
+        display: none;
+      }
+
+      .timezone-result {
+        width: 100%;
+        min-height: 38px;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        text-align: left;
+      }
+
+      .timezone-result:hover,
+      .timezone-result:focus-visible {
+        background: var(--blue-soft);
+        color: var(--blue);
+      }
+
+      .timezone-result-empty {
+        padding: 10px;
+        color: var(--faint);
+        font-size: 12px;
+      }
+
+      .timezone-quick-picks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .timezone-chip {
+        min-height: 30px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+      }
+
+      .timezone-chip.is-selected {
+        border-color: var(--blue);
+        background: var(--blue-soft);
+        color: var(--blue);
+      }
+
       .segmented {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1334,16 +1404,20 @@
           <div class="schedule-grid">
             <div id="targetTimezoneGroup" class="schedule-group">
               <div class="schedule-group-title">目标时区</div>
-              <label class="wide">
-                <input id="timezoneSearch" type="search" placeholder="搜索城市、IANA 时区或 UTC">
-                <select id="targetTimezone" aria-label="目标时区"></select>
+              <div class="wide timezone-control">
+                <div class="timezone-picker">
+                  <input id="timezoneSearch" type="search" role="combobox" aria-label="搜索目标时区" aria-expanded="false" aria-controls="timezoneResults" autocomplete="off" placeholder="输入城市，例如：旧金山、New York 或 UTC-7">
+                  <div id="timezoneResults" class="timezone-results" role="listbox" hidden></div>
+                </div>
+                <div id="timezoneQuickPicks" class="timezone-quick-picks" aria-label="常用时区"></div>
+                <input id="targetTimezone" type="hidden" value="Asia/Shanghai">
                 <span id="targetTimezoneLabel" class="input-hint"></span>
                 <span id="browserTimezoneLabel" class="input-hint"></span>
                 <span class="timezone-save-row">
                   <button id="saveTimezone" type="button">保存为默认时区</button>
                   <span id="savedTimezoneHint" class="input-hint"></span>
                 </span>
-              </label>
+              </div>
             </div>
 
             <div id="deliveryModeGroup" class="schedule-group original-only">

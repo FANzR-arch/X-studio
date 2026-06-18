@@ -136,6 +136,12 @@ function validatePopupResources() {
   if (!/id="saveTimezone"/.test(popupHtml)) {
     errors.push("target timezone controls must provide an explicit save-default action");
   }
+  if (!/id="timezoneQuickPicks"/.test(popupHtml) || !/id="timezoneResults"/.test(popupHtml)) {
+    errors.push("target timezone controls must provide quick picks and bounded search results");
+  }
+  if (/<select id="targetTimezone"/.test(popupHtml)) {
+    errors.push("target timezone controls must not expose the full IANA catalog as a native select");
+  }
   if (!/id="firstDayStartMode"/.test(popupHtml)) {
     errors.push("automatic scheduling must expose adaptive and fixed first-day modes");
   }
@@ -165,6 +171,9 @@ function validatePopupResources() {
   const timezoneCoreJs = readFileSync(join(extensionDir, "timezone-core.js"), "utf8");
   if (!timezoneCoreJs.includes('Intl.supportedValuesOf("timeZone")')) {
     errors.push("timezone-core.js must use the runtime IANA timezone catalog");
+  }
+  if (!timezoneCoreJs.includes("searchTimezoneOptions")) {
+    errors.push("timezone-core.js must expose bounded timezone search");
   }
   if (!popupJs.includes("resolveDefaultAutomaticStart")) {
     errors.push("popup.js must calculate the first automatic slot from the target-zone current time");

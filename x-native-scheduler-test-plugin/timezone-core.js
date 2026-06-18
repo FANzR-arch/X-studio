@@ -20,6 +20,7 @@
   const TIMEZONE_OPTIONS = buildTimezoneOptions();
 
   const formatterCache = new Map();
+  const timezoneSearchOffsetCache = new Map();
 
   function buildTimezoneOptions() {
     let supported = [];
@@ -204,6 +205,49 @@
     return `UTC${sign}${pad(hours)}:${pad(minutes)} · ${city}`;
   }
 
+  function searchTimezoneOptions(query, { limit = 12, epochMs = Date.now() } = {}) {
+    const needle = normalizeTimezoneSearchText(query);
+    if (!needle) return [];
+    const includeOffset = needle.startsWith("utc");
+    const ranked = [];
+    for (const option of TIMEZONE_OPTIONS) {
+      const values = [
+        option.id,
+        option.city,
+        ...(option.aliases || []),
+        ...(includeOffset ? [getCachedTimezoneOffsetLabel(option.id, epochMs)] : [])
+      ].map(normalizeTimezoneSearchText);
+      const exact = values.some((value) => value === needle);
+      const starts = values.some((value) => value.startsWith(needle));
+      const includes = values.some((value) => value.includes(needle));
+      if (!includes) continue;
+      const curatedIndex = CURATED_TIMEZONE_OPTIONS.findIndex((candidate) => candidate.id === option.id);
+      ranked.push({ option, score: exact ? 0 : starts ? 1 : 2, preferred: curatedIndex < 0 ? 999 : curatedIndex });
+    }
+    return ranked
+      .sort((left, right) => left.score - right.score || left.preferred - right.preferred || left.option.id.localeCompare(right.option.id, "en"))
+      .slice(0, Math.max(1, Number(limit) || 12))
+      .map(({ option }) => option);
+  }
+
+  function getCachedTimezoneOffsetLabel(timeZone, epochMs) {
+    const bucket = Math.floor(Number(epochMs) / 3_600_000);
+    const cached = timezoneSearchOffsetCache.get(timeZone);
+    if (cached?.bucket === bucket) return cached.label;
+    const label = formatZoneLabel(timeZone, epochMs);
+    timezoneSearchOffsetCache.set(timeZone, { bucket, label });
+    return label;
+  }
+
+  function normalizeTimezoneSearchText(value) {
+    return String(value || "")
+      .trim()
+      .toLowerCase()
+      .replaceAll("−", "-")
+      .replace(/utc([+-])0(\d)/g, "utc$1$2")
+      .replace(/[_\s]+/g, " ");
+  }
+
   function resolveDefaultAutomaticStart(nowWallDate, options = {}) {
     if (!(nowWallDate instanceof Date) || Number.isNaN(nowWallDate.getTime())) {
       throw new Error("目标时区当前时间无效。");
@@ -264,6 +308,7 @@
     wallDateToEpoch,
     formatEpochInZone,
     formatZoneLabel,
+    searchTimezoneOptions,
     getOffsetMinutes,
     resolveDefaultAutomaticStart
   };

@@ -60,6 +60,16 @@ test("uses the runtime IANA timezone catalog with curated city aliases", () => {
   assert.deepEqual(ids, [...ids].sort((left, right) => left.localeCompare(right, "en")));
 });
 
+test("searches timezones by Chinese city, English alias, IANA id, and UTC offset", () => {
+  const epochMs = Date.UTC(2026, 5, 18);
+  for (const query of ["旧金山", "San Francisco", "Los Angeles", "America/Los_Angeles", "UTC-7"]) {
+    const matches = tz.searchTimezoneOptions(query, { epochMs });
+    assert.equal(matches[0]?.id, "America/Los_Angeles", query);
+    assert.ok(matches.length <= 12);
+  }
+  assert.equal(tz.searchTimezoneOptions("UTC+8", { epochMs })[0]?.id, "Asia/Shanghai");
+});
+
 test("adaptive first-day scheduling starts today from target-zone now plus ten minutes", () => {
   const now = new Date(2026, 5, 18, 14, 23, 20);
   const start = tz.resolveDefaultAutomaticStart(now, {

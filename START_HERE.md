@@ -59,7 +59,7 @@ D:\00_Formula\03_Coding\X-time\simulated_x_post_queue_with_video.md
 
 1. 刷新扩展后，同时刷新已经打开的 `x.com` 标签页。
 2. 打开插件，切换到“回复排期”。
-3. 搜索并选择目标时区；预览会显示目标时区和北京时间换算。
+3. 从常用城市快捷按钮选择目标时区，或搜索“旧金山 / San Francisco / UTC-7”；预览会显示目标时区和北京时间换算。
 4. 导入：
 
 ```text

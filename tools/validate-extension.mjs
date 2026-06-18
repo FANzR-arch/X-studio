@@ -145,6 +145,11 @@ function validatePopupResources() {
   if (!/id="firstDayStartMode"/.test(popupHtml)) {
     errors.push("automatic scheduling must expose adaptive and fixed first-day modes");
   }
+  if (!/id="jitterEnabled" type="checkbox" checked/.test(popupHtml)
+    || !/id="jitterMinMinutes"[^>]*value="5"/.test(popupHtml)
+    || !/id="jitterMaxMinutes"[^>]*value="20"/.test(popupHtml)) {
+    errors.push("automatic scheduling must default to a 5-20 minute jitter range");
+  }
   if (!/<div id="deliveryModeGroup" class="schedule-group original-only">/.test(popupHtml)) {
     errors.push("draft/schedule delivery controls must only appear in the original workspace");
   }
@@ -175,8 +180,14 @@ function validatePopupResources() {
   if (!timezoneCoreJs.includes("searchTimezoneOptions")) {
     errors.push("timezone-core.js must expose bounded timezone search");
   }
+  if (!timezoneCoreJs.includes("deterministicJitterMinutes")) {
+    errors.push("timezone-core.js must expose deterministic ranged schedule jitter");
+  }
   if (!popupJs.includes("resolveDefaultAutomaticStart")) {
     errors.push("popup.js must calculate the first automatic slot from the target-zone current time");
+  }
+  if (!popupJs.includes("XnsTimezone.deterministicJitterMinutes") || !popupJs.includes("jitterOffsetMinutes")) {
+    errors.push("popup.js must apply and display ranged jitter for automatically generated schedules");
   }
 }
 

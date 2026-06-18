@@ -134,8 +134,9 @@ const els = {
   fixedIntervalField: document.getElementById("fixedIntervalField"),
   intervalMinutes: document.getElementById("intervalMinutes"),
   jitterEnabled: document.getElementById("jitterEnabled"),
-  jitterMinutes: document.getElementById("jitterMinutes"),
-  jitterMinutesField: document.getElementById("jitterMinutesField"),
+  jitterMinMinutes: document.getElementById("jitterMinMinutes"),
+  jitterMaxMinutes: document.getElementById("jitterMaxMinutes"),
+  jitterRangeField: document.getElementById("jitterRangeField"),
   delaySeconds: document.getElementById("delaySeconds"),
   resetState: document.getElementById("resetState"),
   preview: document.getElementById("preview"),
@@ -262,7 +263,8 @@ function bindEvents() {
     els.endAt,
     els.intervalMinutes,
     els.jitterEnabled,
-    els.jitterMinutes,
+    els.jitterMinMinutes,
+    els.jitterMaxMinutes,
     els.delaySeconds,
     ...els.scheduleStrategyInputs
   ];
@@ -345,8 +347,12 @@ async function restoreState() {
   if (options.endAt) els.endAt.value = options.endAt;
   if (options.scheduleStrategy) setScheduleStrategy(options.scheduleStrategy);
   if (options.intervalMinutes) els.intervalMinutes.value = options.intervalMinutes;
-  if (options.jitterMinutes) els.jitterMinutes.value = options.jitterMinutes;
-  els.jitterEnabled.checked = options.jitterEnabled === true || options.jitterEnabled === "true";
+  const hasJitterRange = options.jitterMinMinutes !== undefined || options.jitterMaxMinutes !== undefined;
+  els.jitterMinMinutes.value = hasJitterRange ? String(options.jitterMinMinutes || 5) : "5";
+  els.jitterMaxMinutes.value = hasJitterRange ? String(options.jitterMaxMinutes || 20) : "20";
+  els.jitterEnabled.checked = hasJitterRange
+    ? options.jitterEnabled === true || options.jitterEnabled === "true"
+    : true;
   if (options.delaySeconds) els.delaySeconds.value = options.delaySeconds;
   syncScheduleControls();
 
@@ -368,8 +374,9 @@ function setDefaultTimes() {
   els.endAt.value = "";
   setScheduleStrategy("even");
   els.intervalMinutes.value = "60";
-  els.jitterEnabled.checked = false;
-  els.jitterMinutes.value = "5";
+  els.jitterEnabled.checked = true;
+  els.jitterMinMinutes.value = "5";
+  els.jitterMaxMinutes.value = "20";
   els.delaySeconds.value = "1.2";
   els.targetTimezone.value = savedDefaultTimezone || "Asia/Shanghai";
   syncScheduleControls();
@@ -950,6 +957,7 @@ function schedulePosts(posts, { validateMedia = true } = {}) {
     let date = assignment?.date || getExplicitScheduleDate(post, config);
     let scheduleSource = assignment ? "系统自动" : getExplicitScheduleSource(post);
     let jittered = Boolean(assignment?.jittered);
+    let jitterOffsetMinutes = Number(assignment?.jitterOffsetMinutes || 0);
     let scheduleNote = "";
 
     if (assignment?.scheduleNote) scheduleNote = assignment.scheduleNote;
@@ -962,6 +970,7 @@ function schedulePosts(posts, { validateMedia = true } = {}) {
       dateMs = XnsTimezone.wallDateToEpoch(date, config.timezone);
       scheduleSource = "系统自动";
       jittered = false;
+      jitterOffsetMinutes = 0;
       scheduleNote = "已过期，顺延到窗口";
     }
 
@@ -981,6 +990,7 @@ function schedulePosts(posts, { validateMedia = true } = {}) {
       queueIndex: index,
       scheduleSource,
       jittered,
+      jitterOffsetMinutes,
       scheduleNote,
       mediaRefs: [...(post.mediaRefs || [])],
       mediaFiles
@@ -1011,6 +1021,7 @@ function buildDraftItems(posts, { validateMedia = true } = {}) {
       queueIndex: index,
       scheduleSource: "保存草稿",
       jittered: false,
+      jitterOffsetMinutes: 0,
       scheduleNote: "",
       mediaRefs: [...(post.mediaRefs || [])],
       mediaFiles
@@ -1035,7 +1046,12 @@ function normalizeScheduleOptions(options) {
   const firstDayStartMode = options.firstDayStartMode === "fixed" ? "fixed" : "adaptive";
   const strategy = options.scheduleStrategy === "fixed" ? "fixed" : "even";
   const intervalMs = Math.max(1, Number(options.intervalMinutes || 60)) * 60 * 1000;
-  const jitterMinutes = Math.max(1, Number(options.jitterMinutes || 5));
+  const jitterMinMinutes = Math.floor(Number(options.jitterMinMinutes || 5));
+  const jitterMaxMinutes = Math.floor(Number(options.jitterMaxMinutes || 20));
+  if (!Number.isInteger(jitterMinMinutes) || !Number.isInteger(jitterMaxMinutes)
+    || jitterMinMinutes < 1 || jitterMaxMinutes > 180 || jitterMinMinutes > jitterMaxMinutes) {
+    throw new Error("自动时间波动范围无效，请设置为 1-180 分钟且最小值不大于最大值。");
+  }
 
   return {
     timezone,
@@ -1048,7 +1064,8 @@ function normalizeScheduleOptions(options) {
     endAt,
     intervalMs,
     jitterEnabled: Boolean(options.jitterEnabled),
-    jitterMinutes
+    jitterMinMinutes,
+    jitterMaxMinutes
   };
 }
 
@@ -1112,6 +1129,7 @@ function assignEvenAutomaticDates(autoPosts, config, now) {
     assignments.set(autoPosts[order].index, {
       date,
       jittered: jitterResult.jittered,
+      jitterOffsetMinutes: jitterResult.offsetMinutes,
       scheduleNote: window.overflow ? "顺延到次日窗口" : ""
     });
   }
@@ -1140,6 +1158,7 @@ function assignFixedAutomaticDates(autoPosts, config, now) {
     assignments.set(autoPost.index, {
       date,
       jittered: jitterResult.jittered,
+      jitterOffsetMinutes: jitterResult.offsetMinutes,
       scheduleNote: isOverflow ? "顺延到次日窗口" : ""
     });
 
@@ -1224,13 +1243,20 @@ function findWindowForDate(windows, date) {
 }
 
 function applyScheduleJitter(baseDate, post, index, config, previousAutoDate) {
-  if (!config.jitterEnabled || config.jitterMinutes < 1) {
-    return { date: baseDate, jittered: false };
+  if (!config.jitterEnabled) {
+    return { date: baseDate, jittered: false, offsetMinutes: 0 };
   }
 
-  const offsetMinutes = deterministicJitterMinutes(`${post.id || index}|${index}|${formatDateTime(baseDate)}`, config.jitterMinutes);
-  let date = new Date(baseDate.getTime() + offsetMinutes * 60_000);
+  const requestedOffset = XnsTimezone.deterministicJitterMinutes(
+    `${post.id || index}|${index}|${formatDateTime(baseDate)}`,
+    config.jitterMinMinutes,
+    config.jitterMaxMinutes
+  );
   const dayWindow = createWindowForDate(baseDate, config, false);
+  let date = new Date(baseDate.getTime() + requestedOffset * 60_000);
+  if (date.getTime() < dayWindow.start.getTime() || date.getTime() > dayWindow.end.getTime()) {
+    date = new Date(baseDate.getTime() - requestedOffset * 60_000);
+  }
   if (date.getTime() < dayWindow.start.getTime()) date = new Date(dayWindow.start);
   if (date.getTime() > dayWindow.end.getTime()) date = new Date(dayWindow.end);
   if (previousAutoDate && date.getTime() <= previousAutoDate.getTime()) {
@@ -1238,20 +1264,13 @@ function applyScheduleJitter(baseDate, post, index, config, previousAutoDate) {
     if (nextMinute.getTime() <= dayWindow.end.getTime()) date = nextMinute;
   }
 
+  const roundedDate = roundToMinute(date);
+  const actualOffset = Math.round((roundedDate.getTime() - baseDate.getTime()) / 60_000);
   return {
-    date: roundToMinute(date),
-    jittered: offsetMinutes !== 0
+    date: roundedDate,
+    jittered: actualOffset !== 0,
+    offsetMinutes: actualOffset
   };
-}
-
-function deterministicJitterMinutes(seed, maxMinutes) {
-  let hash = 2166136261;
-  for (let index = 0; index < seed.length; index += 1) {
-    hash ^= seed.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  const span = maxMinutes * 2 + 1;
-  return (Math.abs(hash) % span) - maxMinutes;
 }
 
 function nextWindowStart(date, config) {
@@ -1411,7 +1430,10 @@ function renderPreview(items) {
 
 function renderScheduleBadges(item) {
   const badges = [`<span class="pill source-pill">${escapeHtml(item.scheduleSource || "系统自动")}</span>`];
-  if (item.jittered) badges.push(`<span class="pill">随机波动</span>`);
+  if (item.jittered) {
+    const offset = Number(item.jitterOffsetMinutes || 0);
+    badges.push(`<span class="pill">时间波动 ${offset > 0 ? "+" : ""}${offset} 分钟</span>`);
+  }
   if (item.scheduleNote) badges.push(`<span class="pill warning-pill">${escapeHtml(item.scheduleNote)}</span>`);
   return badges.join("");
 }
@@ -1945,7 +1967,8 @@ function getOptions() {
     scheduleStrategy: getScheduleStrategy(),
     intervalMinutes: els.intervalMinutes.value,
     jitterEnabled: els.jitterEnabled.checked,
-    jitterMinutes: els.jitterMinutes.value,
+    jitterMinMinutes: els.jitterMinMinutes.value,
+    jitterMaxMinutes: els.jitterMaxMinutes.value,
     delaySeconds: els.delaySeconds.value
   };
 }
@@ -1998,8 +2021,9 @@ function syncScheduleControls() {
 
   els.intervalMinutes.disabled = isDraftMode || !isFixed;
   els.fixedIntervalField.classList.toggle("schedule-field-disabled", isDraftMode || !isFixed);
-  els.jitterMinutes.disabled = isDraftMode || !jitterEnabled;
-  els.jitterMinutesField.classList.toggle("schedule-field-disabled", isDraftMode || !jitterEnabled);
+  els.jitterMinMinutes.disabled = isDraftMode || !jitterEnabled;
+  els.jitterMaxMinutes.disabled = isDraftMode || !jitterEnabled;
+  els.jitterRangeField.classList.toggle("schedule-field-disabled", isDraftMode || !jitterEnabled);
   els.deliveryModeHint.textContent = isDraftMode
     ? "保存草稿只会把内容加入 X 草稿，不打开定时排期。"
     : "排期发布会逐条进入 X 原生定时流程。";

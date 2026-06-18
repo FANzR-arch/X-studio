@@ -107,6 +107,14 @@ test("fixed first-day scheduling uses today's fixed time or the next day when pa
   assert.equal(formatWall(after), "2026-06-19 08:00");
 });
 
+test("creates deterministic signed jitter between five and twenty minutes", () => {
+  const values = Array.from({ length: 50 }, (_, index) => tz.deterministicJitterMinutes(`post-${index}`, 5, 20));
+  assert.deepEqual(values, Array.from({ length: 50 }, (_, index) => tz.deterministicJitterMinutes(`post-${index}`, 5, 20)));
+  assert.ok(values.every(value => Math.abs(value) >= 5 && Math.abs(value) <= 20));
+  assert.ok(values.some(value => value < 0));
+  assert.ok(values.some(value => value > 0));
+});
+
 function formatWall(date) {
   const pad = value => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;

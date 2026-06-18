@@ -272,6 +272,27 @@
     return wallDateAtMinute(addWallDays(nowWallDate, 1), dailyStartMinutes);
   }
 
+  function deterministicJitterMinutes(seed, minMinutes = 5, maxMinutes = 20) {
+    const minimum = Math.floor(Number(minMinutes));
+    const maximum = Math.floor(Number(maxMinutes));
+    if (!Number.isInteger(minimum) || !Number.isInteger(maximum) || minimum < 1 || minimum > maximum) {
+      throw new Error("时间波动范围无效。");
+    }
+    const magnitudeHash = stableHash(String(seed || ""));
+    const directionHash = stableHash(`${seed}|direction`);
+    const magnitude = minimum + (magnitudeHash % (maximum - minimum + 1));
+    return directionHash % 2 === 0 ? magnitude : -magnitude;
+  }
+
+  function stableHash(value) {
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+
   function normalizeMinuteOfDay(value, fallback, label) {
     const minutes = value === undefined || value === null || value === "" ? fallback : Number(value);
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1439) throw new Error(`${label}时间无效。`);
@@ -310,6 +331,7 @@
     formatZoneLabel,
     searchTimezoneOptions,
     getOffsetMinutes,
-    resolveDefaultAutomaticStart
+    resolveDefaultAutomaticStart,
+    deterministicJitterMinutes
   };
 });

@@ -1,0 +1,21 @@
+{
+  "name": "x-post-local-archiver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Low-frequency local archiver for public X posts using Playwright persistent browser contexts.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "x-archive": "node src/cli.js",
+    "ui": "node src/server.js",
+    "auto": "node src/cli.js auto",
+    "init-profile": "node src/cli.js init-profile",
+    "verify": "node src/cli.js verify",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "^1.53.0"
+  }
+}

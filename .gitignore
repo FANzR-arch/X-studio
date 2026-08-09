@@ -1,0 +1,39 @@
+# Local agent and editor state
+.agents/
+.codex/
+.claude/settings.local.json
+.gstack/
+.superpowers/
+.worktrees/
+
+# Dependencies and generated packages
+**/node_modules/
+*.zip
+coverage/
+dist/
+build/
+
+# Secrets and machine-local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# X-studio runtime queues and collected content
+/data/*
+!/data/README.md
+
+# X-ketch runtime state: never publish browser sessions or collected data
+/apps/x-ketch/data/
+/apps/x-ketch/profiles/
+/apps/x-ketch/logs/
+/apps/x-ketch/output/
+/apps/x-ketch/exports/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# OS files
+Thumbs.db
+.DS_Store

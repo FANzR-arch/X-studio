@@ -1,0 +1,22 @@
+{
+  "name": "x-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Phil's local-first X content, research, scheduling, heat and archiving studio.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FANzR-arch/X-studio.git"
+  },
+  "scripts": {
+    "test": "npm run test:x-time && npm run test:xheat && npm run test:x-ketch",
+    "test:x-time": "node --test apps/x-time/tests/reply-core.test.cjs apps/x-time/tests/timezone-core.test.cjs apps/x-time/tests/run-core.test.cjs apps/x-time/tests/execution-safety.test.cjs && node apps/x-time/tools/validate-extension.mjs",
+    "test:xheat": "npm --prefix apps/xheat test",
+    "test:x-ketch": "npm --prefix apps/x-ketch test",
+    "start": "npm --prefix apps/x-ketch run ui",
+    "start:archiver": "npm --prefix apps/x-ketch run ui",
+    "archive:auto": "npm --prefix apps/x-ketch run auto"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

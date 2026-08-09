@@ -124,7 +124,7 @@ D:\00_Formula\03_Coding\Xstudio\      ← 唯一仓库：应用 + 编排层 + �
     ├── 队列格式规范.md                ← 从 X-time 收编，唯一真源
     └── clipping落盘规范.md            ← 从 Boyuan 收编
 
-已迁入：X-ketch / X-time / Xheat 位于 `apps/`，旧仓库只在迁移验证期间保留，验证后删除。
+已迁入：X-ketch / X-time / Xheat 位于 `apps/`；三个旧本地目录和旧 GitHub 仓库已在迁移验证通过后删除。
 Philthink vault：风格 DNA、质检链、资产库、已发布复盘留在 vault（真源），
 X-OS 的 skill 通过路径指针读取。skill 可用 dbs-bridge 桥接进各 Agent 工作台。
 ```

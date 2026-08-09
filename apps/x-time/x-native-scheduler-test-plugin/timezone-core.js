@@ -284,6 +284,38 @@
     return directionHash % 2 === 0 ? magnitude : -magnitude;
   }
 
+  function resolveEffectiveRange({ configuredStart, configuredEnd = null, minimumStart }) {
+    assertDate(configuredStart, "排期开始时间");
+    assertDate(minimumStart, "当前可用开始时间");
+    if (configuredEnd) assertDate(configuredEnd, "排期结束时间");
+    const start = new Date(Math.max(configuredStart.getTime(), minimumStart.getTime()));
+    const end = configuredEnd ? new Date(configuredEnd) : null;
+    if (end && end.getTime() <= start.getTime()) {
+      throw new Error("排期结束时间必须晚于当前可用开始时间。");
+    }
+    return { start, end };
+  }
+
+  function applyBoundedJitter(baseDate, offsetMinutes, window, previousDate = null) {
+    assertDate(baseDate, "自动排期时间");
+    assertDate(window?.start, "排期窗口开始");
+    assertDate(window?.end, "排期窗口结束");
+    if (window.end.getTime() < window.start.getTime()) throw new Error("排期窗口无效。");
+    let epoch = baseDate.getTime() + Number(offsetMinutes || 0) * 60_000;
+    epoch = Math.max(window.start.getTime(), Math.min(window.end.getTime(), epoch));
+    if (previousDate) {
+      assertDate(previousDate, "上一条自动排期时间");
+      const nextMinute = previousDate.getTime() + 60_000;
+      if (nextMinute > window.end.getTime()) throw new Error("排期窗口容量不足，无法保持任务顺序。");
+      epoch = Math.max(epoch, nextMinute);
+    }
+    return new Date(epoch);
+  }
+
+  function assertDate(value, label) {
+    if (!(value instanceof Date) || Number.isNaN(value.getTime())) throw new Error(`${label}无效。`);
+  }
+
   function stableHash(value) {
     let hash = 2166136261;
     for (let index = 0; index < value.length; index += 1) {
@@ -332,6 +364,8 @@
     searchTimezoneOptions,
     getOffsetMinutes,
     resolveDefaultAutomaticStart,
-    deterministicJitterMinutes
+    deterministicJitterMinutes,
+    resolveEffectiveRange,
+    applyBoundedJitter
   };
 });

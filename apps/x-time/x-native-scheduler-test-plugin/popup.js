@@ -9,6 +9,7 @@ if (!XnsReply) throw new Error("reply-core.js 未加载。");
 const STORAGE_KEYS = {
   source: "xns.popup.source",
   replySource: "xns.popup.replySource",
+  replyTargetUrl: "xns.popup.replyTargetUrl",
   options: "xns.popup.options",
   queue: "xns.popup.queue",
   replyQueue: "xns.popup.replyQueue",
@@ -109,6 +110,7 @@ const els = {
   queueCount: document.getElementById("queueCount"),
   charCount: document.getElementById("charCount"),
   source: document.getElementById("source"),
+  manualReplyTargetUrl: document.getElementById("manualReplyTargetUrl"),
   deliveryModeInputs: [...document.querySelectorAll('input[name="deliveryMode"]')],
   deliveryModeHint: document.getElementById("deliveryModeHint"),
   deliveryModeGroup: document.getElementById("deliveryModeGroup"),
@@ -170,6 +172,7 @@ let pastedMediaCounter = 0;
 let editingQueueIndex = null;
 let previewMediaUrls = [];
 let savedDefaultTimezone = "";
+let timezoneActiveIndex = -1;
 
 init();
 
@@ -213,7 +216,7 @@ function bindEvents() {
   els.mediaInput.addEventListener("change", importMediaFiles);
   els.resetState.addEventListener("click", resetPluginState);
   els.preview.addEventListener("click", previewQueue);
-  els.resume.addEventListener("click", resumeReplyQueue);
+  els.resume.addEventListener("click", resumeQueue);
   els.save.addEventListener("click", saveState);
   els.start.addEventListener("click", startQueue);
   els.stop.addEventListener("click", stopQueue);
@@ -225,6 +228,10 @@ function bindEvents() {
     updateComposerState();
     schedulePersistState();
   });
+  els.manualReplyTargetUrl.addEventListener("input", () => {
+    updateComposerState();
+    schedulePersistState();
+  });
   els.source.addEventListener("paste", handleSourcePaste);
   els.timezoneSearch.addEventListener("input", () => renderTimezoneOptions(els.timezoneSearch.value));
   els.timezoneSearch.addEventListener("keydown", event => {
@@ -232,11 +239,22 @@ function bindEvents() {
       hideTimezoneResults();
       return;
     }
+    const options = [...els.timezoneResults.querySelectorAll("[data-timezone]")];
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!options.length) return;
+      event.preventDefault();
+      const direction = event.key === "ArrowDown" ? 1 : -1;
+      timezoneActiveIndex = timezoneActiveIndex < 0
+        ? (direction > 0 ? 0 : options.length - 1)
+        : (timezoneActiveIndex + direction + options.length) % options.length;
+      updateTimezoneActiveOption(options);
+      return;
+    }
     if (event.key !== "Enter") return;
-    const firstResult = els.timezoneResults.querySelector("[data-timezone]");
-    if (!firstResult) return;
+    const selected = options[timezoneActiveIndex] || options[0];
+    if (!selected) return;
     event.preventDefault();
-    selectTargetTimezone(firstResult.dataset.timezone);
+    selectTargetTimezone(selected.dataset.timezone);
   });
   els.timezoneResults.addEventListener("click", event => {
     const button = event.target.closest("[data-timezone]");
@@ -322,6 +340,7 @@ async function restoreState() {
   const saved = await chrome.storage.local.get([
     STORAGE_KEYS.source,
     STORAGE_KEYS.replySource,
+    STORAGE_KEYS.replyTargetUrl,
     STORAGE_KEYS.options,
     STORAGE_KEYS.queue,
     STORAGE_KEYS.replyQueue,
@@ -332,6 +351,7 @@ async function restoreState() {
   workspaceSources.reply = saved[STORAGE_KEYS.replySource] || "";
   workspaceMode = saved[STORAGE_KEYS.workspaceMode] === "reply" ? "reply" : "original";
   els.source.value = workspaceSources[workspaceMode];
+  els.manualReplyTargetUrl.value = saved[STORAGE_KEYS.replyTargetUrl] || "";
 
   const options = saved[STORAGE_KEYS.options] || {};
   savedDefaultTimezone = getValidTimezoneOrEmpty(saved[DEFAULT_TIMEZONE_KEY]);
@@ -387,6 +407,7 @@ async function persistState() {
   await chrome.storage.local.set({
     [STORAGE_KEYS.source]: workspaceSources.original,
     [STORAGE_KEYS.replySource]: workspaceSources.reply,
+    [STORAGE_KEYS.replyTargetUrl]: els.manualReplyTargetUrl.value.trim(),
     [STORAGE_KEYS.options]: getOptions(),
     [STORAGE_KEYS.queue]: queuedPosts.map(serializePost),
     [STORAGE_KEYS.replyQueue]: queuedReplies.map(serializePost),
@@ -427,18 +448,19 @@ function applyWorkspaceMode({ persist = true } = {}) {
   }
   if (replyMode) setDeliveryMode("schedule");
   els.source.placeholder = replyMode
-    ? "粘贴多组目标帖子链接和回复内容，然后点击「解析粘贴」"
+    ? "回复内容"
     : "有什么新鲜事？";
   els.queueFormatTitle.textContent = replyMode ? "回复队列格式" : "原创队列格式";
-  els.queueFormatMeta.textContent = replyMode ? "链接 + 纯文字回复" : "AI 生成可直接粘贴";
+  els.queueFormatMeta.textContent = replyMode ? "手动填写或批量导入" : "AI 生成可直接粘贴";
   els.formatChipPrimary.textContent = replyMode ? "--- reply --- 分隔" : "--- post --- 分隔";
   els.formatChipSecondary.textContent = replyMode ? "url 必填" : "元数据后空一行";
   els.formatChipOptional.textContent = replyMode ? "scheduled_at 可选" : "scheduled_at / media 可选";
   els.previewTitle.textContent = replyMode ? "回复预览" : "帖子预览";
   els.importQueue.textContent = replyMode ? "导入回复" : "导入";
-  els.importTextQueue.textContent = replyMode ? "解析回复" : "解析粘贴";
+  els.importTextQueue.textContent = replyMode ? "解析批量" : "解析粘贴";
+  els.save.textContent = replyMode ? "保存回复" : "保存";
   setStatus(replyMode
-    ? "导入或粘贴多组目标链接和回复内容，再预览并开始排期。"
+    ? "填写目标帖子链接和回复内容后保存，也可批量导入回复队列。"
     : "撰写帖子后点「保存」加入队列，也可导入文件自动生成。");
   syncScheduleControls();
   if (persist) schedulePersistState();
@@ -603,7 +625,7 @@ function handleSourcePaste(event) {
 
 async function saveState() {
   if (isReplyMode()) {
-    setError("回复排期请使用「解析回复」导入链接和回复正文。");
+    await saveReplyState();
     return;
   }
   const hasDraft = Boolean(els.source.value.trim()) || manualMediaRefs.length > 0;
@@ -650,9 +672,44 @@ async function saveState() {
   }
 }
 
+async function saveReplyState() {
+  const hasDraft = hasUnsavedComposer();
+  if (!hasDraft && !queuedReplies.length) {
+    setError("请输入目标帖子的链接和回复内容，或导入回复队列。");
+    return;
+  }
+
+  let nextReplies = queuedReplies;
+  try {
+    if (hasDraft) {
+      const reply = createManualReply();
+      nextReplies = [...queuedReplies, reply];
+    }
+    schedulePosts(nextReplies, { validateMedia: false });
+  } catch (error) {
+    addLocalLog(`保存回复失败：${error.message}`);
+    setError(error.message);
+    return;
+  }
+
+  queuedReplies = nextReplies;
+  if (hasDraft) clearDraft({ silent: true });
+  await persistState();
+  renderQueue({ validateMedia: false });
+
+  try {
+    schedulePosts(queuedReplies, { validateMedia: true });
+    addLocalLog(`保存并更新回复预览：${queuedReplies.length} 条。`);
+    setStatus(hasDraft ? `回复已保存，队列共 ${queuedReplies.length} 条。点击「开始」即可排期。` : `回复预览已更新：${queuedReplies.length} 条。`);
+  } catch (error) {
+    addLocalLog(`保存完成，回复校验提醒：${error.message}`);
+    setError(error.message);
+  }
+}
+
 function previewQueue() {
-  if (els.source.value.trim() || manualMediaRefs.length > 0) {
-    setError("当前草稿尚未保存。请先保存至队列后再预览或开始。");
+  if (hasUnsavedComposer()) {
+    setError(isReplyMode() ? "当前回复尚未保存。请先保存回复后再预览或开始。" : "当前草稿尚未保存。请先保存至队列后再预览或开始。");
     return;
   }
 
@@ -668,8 +725,8 @@ function previewQueue() {
 }
 
 async function startQueue() {
-  if (els.source.value.trim() || manualMediaRefs.length > 0) {
-    setError("当前草稿尚未保存。请先保存后再开始。");
+  if (hasUnsavedComposer()) {
+    setError(isReplyMode() ? "当前回复尚未保存。请先保存回复后再开始。" : "当前草稿尚未保存。请先保存后再开始。");
     return;
   }
 
@@ -677,7 +734,7 @@ async function startQueue() {
   let items;
   try {
     items = schedulePosts(getActiveQueue(), { validateMedia: true });
-    if (!items.length) throw new Error(`队列为空。请先${isReplyMode() ? "导入回复" : "保存帖子或导入文件"}。`);
+    if (!items.length) throw new Error(`队列为空。请先${isReplyMode() ? "保存回复或导入回复" : "保存帖子或导入文件"}。`);
     validateRunMediaPayload(items);
   } catch (error) {
     addLocalLog(`构建队列失败：${error.message}`);
@@ -695,7 +752,7 @@ async function startQueue() {
   }
 
   addLocalLog(`准备${isReplyMode() ? "回复排期" : deliveryMode === "draft" ? "保存草稿" : "开始排期"}：${items.length} 条，媒体 ${countMedia(items)} 个，总媒体大小 ${formatBytes(totalMediaBytes(items))}`);
-  const tab = await getActiveXTab();
+  const tab = await getActiveXTab({ confirmMultiple: true });
   if (!tab) {
     addLocalLog("未找到 x.com / twitter.com 标签页。");
     setError("请先打开已登录的 x.com/home 标签页，再点击开始。");
@@ -744,7 +801,7 @@ async function startQueue() {
       : await chrome.tabs.sendMessage(tab.id, {
         type: "xns-start-queue",
         items: outboundItems,
-        options: { deliveryMode, delayMs }
+        options: { deliveryMode, delayMs, tabId: tab.id, resume: false }
       });
 
     if (!response || !response.ok) {
@@ -793,20 +850,42 @@ async function stopQueue() {
   }
 }
 
-async function resumeReplyQueue() {
-  if (!isReplyMode()) return;
-  const tab = await getActiveXTab();
+async function resumeQueue() {
+  const tab = await getActiveXTab({ confirmMultiple: true });
   if (!tab) {
-    setError("请先打开已登录的 x.com 标签页，再恢复回复队列。");
+    setError("请先打开已登录的 x.com 标签页，再恢复队列。");
     return;
   }
-  const response = await chrome.runtime.sendMessage({ type: "xns-resume-reply-queue", tabId: tab.id });
-  if (!response?.ok) {
-    setError(response?.error || "恢复回复队列失败。");
+  if (isReplyMode()) {
+    const response = await chrome.runtime.sendMessage({ type: "xns-resume-reply-queue", tabId: tab.id });
+    if (!response?.ok) {
+      setError(response?.error || "恢复回复队列失败。");
+      return;
+    }
+    addLocalLog("已从失败项恢复回复队列。");
+    await renderRunState(response.state);
     return;
   }
-  addLocalLog("已从失败项恢复回复队列。");
-  await renderRunState(response.state);
+
+  let items;
+  try {
+    const saved = (await chrome.storage.local.get(STORAGE_KEYS.runState))[STORAGE_KEYS.runState];
+    items = buildOriginalResumeItems(queuedPosts, saved);
+    validateRunMediaPayload(items);
+    await ensureContentScript(tab.id);
+    const outboundItems = await prepareOutboundItems(items);
+    const delayMs = Math.max(600, Number(els.delaySeconds.value || 1.2) * 1000);
+    const response = await chrome.tabs.sendMessage(tab.id, {
+      type: "xns-start-queue",
+      items: outboundItems,
+      options: { deliveryMode: getDeliveryMode(), delayMs, tabId: tab.id, resume: true }
+    });
+    if (!response?.ok) throw new Error(response?.error || "恢复原创队列失败。");
+    addLocalLog("已从失败项恢复原创队列。");
+    setStatus("原创队列已从失败项继续，已完成项目不会重复执行。");
+  } catch (error) {
+    setError(error.message || String(error));
+  }
 }
 
 async function resetPluginState() {
@@ -835,6 +914,7 @@ async function resetPluginState() {
   editingQueueIndex = null;
 
   els.source.value = "";
+  els.manualReplyTargetUrl.value = "";
   els.manualScheduledAt.value = "";
   els.fileInput.value = "";
   els.mediaInput.value = "";
@@ -902,6 +982,26 @@ function createManualPost(existingPost = null) {
   };
 }
 
+function createManualReply() {
+  const rawTargetUrl = els.manualReplyTargetUrl.value.trim();
+  const text = els.source.value.trim();
+  if (!rawTargetUrl) throw new Error("请输入目标帖子的链接。");
+  if (!text) throw new Error("请输入回复内容。");
+
+  const target = XnsReply.normalizeStatusUrl(rawTargetUrl);
+  return {
+    id: nextQueuedReplyId(),
+    text,
+    scheduledAt: null,
+    lockedTime: false,
+    mediaRefs: [],
+    sourceType: "manual",
+    itemType: "reply",
+    targetUrl: target.targetUrl,
+    targetStatusId: target.targetStatusId
+  };
+}
+
 function normalizeImportedPost(post, index) {
   return {
     id: post.id || `post-${String(index + 1).padStart(3, "0")}`,
@@ -941,6 +1041,9 @@ function schedulePosts(posts, { validateMedia = true } = {}) {
   posts.forEach((post, index) => {
     const text = String(post.text || "").trim();
     if (!text && !(post.mediaRefs || []).length) throw new Error(`第 ${index + 1} 条内容为空。`);
+    if (post.itemType === "reply" && (!post.targetUrl || !post.targetStatusId)) {
+      throw new Error(`第 ${index + 1} 条缺少目标帖子链接。`);
+    }
 
     if (config.mode === "document" && !post.scheduledAt) {
       throw new Error(`第 ${index + 1} 条缺少 scheduled_at 或手动定时时间。`);
@@ -1023,6 +1126,38 @@ function buildDraftItems(posts, { validateMedia = true } = {}) {
       jittered: false,
       jitterOffsetMinutes: 0,
       scheduleNote: "",
+      mediaRefs: [...(post.mediaRefs || [])],
+      mediaFiles
+    };
+  });
+}
+
+function buildOriginalResumeItems(posts, savedState) {
+  if (!savedState || !Array.isArray(savedState.items)) throw new Error("没有可恢复的原创队列状态。");
+  const previousById = new Map(savedState.items.map((item) => [item.id, item]));
+  return posts.map((post, index) => {
+    const previous = previousById.get(post.id);
+    if (!previous) throw new Error(`恢复状态中缺少第 ${index + 1} 条任务：${post.id}`);
+    const deliveryMode = previous.deliveryMode === "draft" ? "draft" : "schedule";
+    const dateMs = deliveryMode === "schedule" ? Number(previous.dateMs) : null;
+    if (deliveryMode === "schedule" && !Number.isFinite(dateMs)) throw new Error(`第 ${index + 1} 条恢复时间无效。`);
+    const mediaFiles = resolveMediaFiles(post, index);
+    validateMediaSet(mediaFiles, index);
+    return {
+      id: post.id,
+      text: String(post.text || "").trim(),
+      itemType: "post",
+      targetUrl: "",
+      targetStatusId: "",
+      date: deliveryMode === "schedule" ? new Date(dateMs) : null,
+      dateMs,
+      targetTimezone: getTargetTimezone(),
+      deliveryMode,
+      queueIndex: index,
+      scheduleSource: "中断恢复",
+      jittered: false,
+      jitterOffsetMinutes: 0,
+      scheduleNote: "保留原排期时间",
       mediaRefs: [...(post.mediaRefs || [])],
       mediaFiles
     };
@@ -1112,18 +1247,19 @@ function assignEvenAutomaticDates(autoPosts, config, now) {
   let windows = collectWindowsUntil(range.start, range.end, config);
 
   if (!windows.length) {
+    if (config.endAt) throw new Error("排期结束时间早于当前可用窗口，请延后结束时间。");
     const firstOverflowStart = nextWindowStart(range.start, config);
     windows = [createWindowForDate(firstOverflowStart, config, true)];
   }
 
-  ensureWindowCapacity(windows, autoPosts.length, config);
+  ensureWindowCapacity(windows, autoPosts.length, config, !config.endAt);
 
   let previousAutoDate = null;
   for (let order = 0; order < autoPosts.length; order += 1) {
     const ratio = autoPosts.length === 1 ? 0 : order / (autoPosts.length - 1);
     const baseDate = roundToMinute(dateAtWindowRatio(windows, ratio));
     const window = findWindowForDate(windows, baseDate) || windows[windows.length - 1];
-    const jitterResult = applyScheduleJitter(baseDate, autoPosts[order].post, autoPosts[order].index, config, previousAutoDate);
+    const jitterResult = applyScheduleJitter(baseDate, autoPosts[order].post, autoPosts[order].index, config, previousAutoDate, window);
     const date = jitterResult.date;
     previousAutoDate = date;
     assignments.set(autoPosts[order].index, {
@@ -1146,13 +1282,15 @@ function assignFixedAutomaticDates(autoPosts, config, now) {
 
   for (const autoPost of autoPosts) {
     if (!overflowStarted && cursor.getTime() > range.end.getTime()) {
+      if (config.endAt) throw new Error("固定间隔超出排期结束时间，请缩短间隔或延后结束时间。");
       cursor = startOfNextDailyWindow(range.end, config);
       overflowStarted = true;
     }
 
     const baseDate = nextWindowStart(cursor, config);
     const isOverflow = overflowStarted || baseDate.getTime() > range.end.getTime();
-    const jitterResult = applyScheduleJitter(baseDate, autoPost.post, autoPost.index, config, previousAutoDate);
+    const jitterWindow = effectiveWindowForRange(baseDate, range, config, isOverflow);
+    const jitterResult = applyScheduleJitter(baseDate, autoPost.post, autoPost.index, config, previousAutoDate, jitterWindow);
     const date = jitterResult.date;
     previousAutoDate = date;
     assignments.set(autoPost.index, {
@@ -1171,9 +1309,18 @@ function assignFixedAutomaticDates(autoPosts, config, now) {
 function getAutomaticRange(config, now) {
   const configuredStart = config.startAt || getDefaultAutomaticStart(config, now);
   const minimumStart = new Date(now.getTime() + 60_000);
-  const start = configuredStart.getTime() <= minimumStart.getTime() ? minimumStart : configuredStart;
-  const normalizedStart = nextWindowStart(start, config);
+  const effective = XnsTimezone.resolveEffectiveRange({
+    configuredStart,
+    configuredEnd: config.endAt,
+    minimumStart
+  });
+  const normalizedStart = nextWindowStart(effective.start, config);
   const end = config.endAt || windowEndForDate(normalizedStart, config);
+  XnsTimezone.resolveEffectiveRange({
+    configuredStart: normalizedStart,
+    configuredEnd: end,
+    minimumStart: normalizedStart
+  });
   return { start: normalizedStart, end };
 }
 
@@ -1208,13 +1355,16 @@ function collectWindowsUntil(start, end, config) {
   return windows;
 }
 
-function ensureWindowCapacity(windows, requiredCount, config) {
+function ensureWindowCapacity(windows, requiredCount, config, allowOverflow = true) {
   let guard = 0;
-  while (windowCapacity(windows) < requiredCount && guard < 370) {
+  while (allowOverflow && windowCapacity(windows) < requiredCount && guard < 370) {
     const lastWindow = windows[windows.length - 1];
     const nextStart = startOfNextDailyWindow(lastWindow.end, config);
     windows.push(createWindowForDate(nextStart, config, true));
     guard += 1;
+  }
+  if (windowCapacity(windows) < requiredCount) {
+    throw new Error("排期范围容量不足，请延后结束时间或减少队列数量。");
   }
 }
 
@@ -1242,7 +1392,7 @@ function findWindowForDate(windows, date) {
   return windows.find(window => date.getTime() >= window.start.getTime() && date.getTime() <= window.end.getTime());
 }
 
-function applyScheduleJitter(baseDate, post, index, config, previousAutoDate) {
+function applyScheduleJitter(baseDate, post, index, config, previousAutoDate, allowedWindow = null) {
   if (!config.jitterEnabled) {
     return { date: baseDate, jittered: false, offsetMinutes: 0 };
   }
@@ -1252,25 +1402,26 @@ function applyScheduleJitter(baseDate, post, index, config, previousAutoDate) {
     config.jitterMinMinutes,
     config.jitterMaxMinutes
   );
-  const dayWindow = createWindowForDate(baseDate, config, false);
-  let date = new Date(baseDate.getTime() + requestedOffset * 60_000);
-  if (date.getTime() < dayWindow.start.getTime() || date.getTime() > dayWindow.end.getTime()) {
-    date = new Date(baseDate.getTime() - requestedOffset * 60_000);
-  }
-  if (date.getTime() < dayWindow.start.getTime()) date = new Date(dayWindow.start);
-  if (date.getTime() > dayWindow.end.getTime()) date = new Date(dayWindow.end);
-  if (previousAutoDate && date.getTime() <= previousAutoDate.getTime()) {
-    const nextMinute = new Date(previousAutoDate.getTime() + 60_000);
-    if (nextMinute.getTime() <= dayWindow.end.getTime()) date = nextMinute;
-  }
-
-  const roundedDate = roundToMinute(date);
+  const window = allowedWindow || createWindowForDate(baseDate, config, false);
+  const roundedDate = roundToMinute(XnsTimezone.applyBoundedJitter(baseDate, requestedOffset, window, previousAutoDate));
   const actualOffset = Math.round((roundedDate.getTime() - baseDate.getTime()) / 60_000);
   return {
     date: roundedDate,
     jittered: actualOffset !== 0,
     offsetMinutes: actualOffset
   };
+}
+
+function effectiveWindowForRange(date, range, config, overflow) {
+  const window = createWindowForDate(date, config, overflow);
+  if (overflow) return window;
+  if (isSameDate(date, range.start) && range.start.getTime() > window.start.getTime()) {
+    window.start = new Date(range.start);
+  }
+  if (isSameDate(date, range.end) && range.end.getTime() < window.end.getTime()) {
+    window.end = new Date(range.end);
+  }
+  return window;
 }
 
 function nextWindowStart(date, config) {
@@ -1442,7 +1593,7 @@ function renderEmptyPreview(message = "") {
   clearPreviewMediaUrls();
   const title = isReplyMode() ? "暂无回复预览" : getDeliveryMode() === "draft" ? "暂无草稿预览" : "暂无排期预览";
   const detail = message || (isReplyMode()
-    ? "导入或解析回复队列后，目标链接、正文和双时区时间会显示在此处。"
+    ? "填写目标链接和回复内容并保存后，目标链接、正文和双时区时间会显示在此处。"
     : "保存草稿或导入文件后，队列将显示在此处。");
   els.previewList.innerHTML = `
     <div class="empty-state">
@@ -1523,10 +1674,18 @@ function renderMediaList() {
 
 function updateComposerState() {
   const text = els.source.value.trim();
+  const targetUrl = els.manualReplyTargetUrl.value.trim();
   els.charCount.textContent = `${text.length} 字`;
-  els.save.classList.toggle("ready", Boolean(text) || manualMediaRefs.length > 0);
+  els.save.classList.toggle("ready", isReplyMode() ? Boolean(text && targetUrl) : Boolean(text) || manualMediaRefs.length > 0);
   updateQueueCount(getActiveQueue().length);
   autoResizeTextarea();
+}
+
+function hasUnsavedComposer() {
+  if (isReplyMode()) {
+    return Boolean(els.source.value.trim() || els.manualReplyTargetUrl.value.trim());
+  }
+  return Boolean(els.source.value.trim() || manualMediaRefs.length > 0);
 }
 
 function autoResizeTextarea() {
@@ -1578,6 +1737,7 @@ function updateQueueCount(count = getActiveQueue().length) {
 function clearDraft({ silent = false } = {}) {
   els.source.value = "";
   workspaceSources[workspaceMode] = "";
+  if (isReplyMode()) els.manualReplyTargetUrl.value = "";
   els.manualScheduledAt.value = "";
   manualMediaRefs = [];
   editingQueueIndex = null;
@@ -1644,6 +1804,15 @@ function nextQueuedPostId() {
   return `post-${String(max + 1).padStart(3, "0")}`;
 }
 
+function nextQueuedReplyId() {
+  let max = 0;
+  for (const reply of queuedReplies) {
+    const match = String(reply.id || "").match(/^reply-(\d+)$/i);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `reply-${String(max + 1).padStart(3, "0")}`;
+}
+
 function serializePost(post) {
   return {
     id: post.id,
@@ -1703,12 +1872,20 @@ function fileToPayload(file) {
   });
 }
 
-async function getActiveXTab() {
-  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (active && /^https:\/\/(x|twitter)\.com\//.test(active.url || "")) return active;
-  const matches = await chrome.tabs.query({ url: ["https://x.com/*", "https://twitter.com/*"] });
-  addLocalLog(`查找 X 标签页：当前窗口活动页=${active?.url || "(none)"}，全浏览器匹配=${matches.length}`);
-  return matches[0] || null;
+async function getActiveXTab({ confirmMultiple = false } = {}) {
+  const response = await chrome.runtime.sendMessage({ type: "xns-get-target-x-tab" });
+  const tab = response?.tab || null;
+  const matchCount = Number(response?.matchCount || 0);
+  addLocalLog(`查找 X 标签页：匹配=${matchCount}，目标=${tab?.url || "(none)"}`);
+  if (!tab) {
+    if (response?.ambiguous) setError("检测到多个 X 标签页，但无法确认最近使用的目标页。请激活目标 X 标签页后重试。");
+    return null;
+  }
+  if (confirmMultiple && matchCount > 1) {
+    const confirmed = window.confirm(`检测到 ${matchCount} 个 X 标签页。\n\n本次将在这里执行：\n${tab.title || "(无标题)"}\n${tab.url}\n\n确认继续吗？`);
+    if (!confirmed) return null;
+  }
+  return tab;
 }
 
 async function ensureContentScript(tabId) {
@@ -1724,7 +1901,7 @@ async function ensureContentScript(tabId) {
 
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: ["reply-core.js", "content.js"]
+    files: ["run-core.js", "reply-core.js", "content.js"]
   });
 
   const response = await chrome.tabs.sendMessage(tabId, { type: "xns-get-status" });
@@ -1845,9 +2022,10 @@ function renderTimezoneOptions(query = "") {
     return;
   }
   const matches = XnsTimezone.searchTimezoneOptions(needle, { limit: 12, epochMs: now });
+  timezoneActiveIndex = -1;
   els.timezoneResults.innerHTML = matches.length
-    ? matches.map((option) => (
-      `<button class="timezone-result" type="button" role="option" data-timezone="${escapeHtml(option.id)}">${escapeHtml(XnsTimezone.formatZoneLabel(option.id, now))} — ${escapeHtml(option.id)}</button>`
+    ? matches.map((option, index) => (
+      `<div class="timezone-result" id="timezone-option-${index}" role="option" aria-selected="false" data-timezone="${escapeHtml(option.id)}">${escapeHtml(XnsTimezone.formatZoneLabel(option.id, now))} — ${escapeHtml(option.id)}</div>`
     )).join("")
     : '<div class="timezone-result-empty">没有匹配时区，请尝试城市英文名或 UTC 偏移。</div>';
   els.timezoneResults.hidden = false;
@@ -1878,6 +2056,19 @@ function selectTargetTimezone(timezone) {
 function hideTimezoneResults() {
   els.timezoneResults.hidden = true;
   els.timezoneSearch.setAttribute("aria-expanded", "false");
+  els.timezoneSearch.removeAttribute("aria-activedescendant");
+  timezoneActiveIndex = -1;
+}
+
+function updateTimezoneActiveOption(options = [...els.timezoneResults.querySelectorAll("[data-timezone]")]) {
+  options.forEach((option, index) => option.setAttribute("aria-selected", index === timezoneActiveIndex ? "true" : "false"));
+  const active = options[timezoneActiveIndex];
+  if (!active) {
+    els.timezoneSearch.removeAttribute("aria-activedescendant");
+    return;
+  }
+  els.timezoneSearch.setAttribute("aria-activedescendant", active.id);
+  active.scrollIntoView({ block: "nearest" });
 }
 
 function updateTimezoneSummary() {
@@ -2034,16 +2225,40 @@ function syncScheduleControls() {
 async function renderRunState(runState) {
   const key = isReplyMode() ? STORAGE_KEYS.replyRunState : STORAGE_KEYS.runState;
   const state = runState || (await chrome.storage.local.get(key))[key];
-  if (!state) return;
+  if (!state) {
+    updateRunControls(null);
+    return;
+  }
 
-  const replyProgress = isReplyMode() && Array.isArray(state.items)
-    ? `${state.items.filter((item) => ["scheduled", "skipped"].includes(item.status)).length}/${state.items.length}`
+  const itemProgress = Array.isArray(state.items)
+    ? `${state.items.filter((item) => ["scheduled", "drafted", "skipped"].includes(item.status)).length}/${state.items.length}`
     : "";
   const showProgress = state.status === "running" && state.progress;
-  const progress = replyProgress || (showProgress ? `${state.progress.current || 0}/${state.progress.total || 0}` : "");
+  const progress = itemProgress || (showProgress ? `${state.progress.current || 0}/${state.progress.total || 0}` : "");
   const statusType = ["error", "failed"].includes(state.status) ? "error" : state.status === "done" ? "success" : "info";
   setStatus(progress ? `${state.message} (${progress})` : state.message, statusType);
   renderLog(Array.isArray(state.log) ? state.log : []);
+  updateRunControls(state);
+}
+
+function updateRunControls(state) {
+  const active = ["running", "stopping"].includes(state?.status);
+  const resumable = ["failed", "error", "stopped"].includes(state?.status)
+    && (state?.items || []).some((item) => !["scheduled", "drafted", "skipped"].includes(item.status));
+  els.start.disabled = active;
+  els.stop.disabled = !active;
+  els.preview.disabled = active;
+  els.importQueue.disabled = active;
+  els.importTextQueue.disabled = active;
+  els.resetState.disabled = active;
+  els.originalMode.disabled = active;
+  els.replyMode.disabled = active;
+  document.querySelector(".compose-card").inert = active;
+  document.querySelector(".queue-format-card").inert = active;
+  document.querySelector(".schedule-card").inert = active;
+  els.resume.classList.toggle("mode-hidden", !resumable);
+  els.resume.disabled = active || !resumable;
+  els.resume.textContent = isReplyMode() ? "继续回复" : "继续原创";
 }
 
 function pollRunState() {

@@ -16,7 +16,7 @@
 ## 雷达参数
 
 - 场次:(空 → 手动触发一次即一场,无固定时段)
-- 名单:`D:\00_Formula\03_Coding\X-ketch\config\accounts.json`(真源,一份两用;当前为空 → 雷达自动走**无名单泛搜模式**)
+- 名单:`D:\00_Formula\03_Coding\Xstudio\apps\x-ketch\config\accounts.json`(真源,一份两用;当前为空 → 雷达自动走**无名单泛搜模式**)
 - 单场采集量:reply 候选 5-8 条,rewrite 候选 3-5 条(可改)
 
 ## 写作

@@ -3,10 +3,17 @@
   window.__xnsContentScriptLoaded = true;
 
   const RUN_STATE_KEY = "xns.runState";
+  const XnsRun = globalThis.XnsRun;
   const XnsReply = globalThis.XnsReply;
   const state = {
+    accepting: false,
     running: false,
     stopRequested: false,
+    status: "idle",
+    runId: "",
+    tabId: null,
+    queueSignature: "",
+    items: [],
     log: [],
     progress: { current: 0, total: 0 }
   };
@@ -40,18 +47,23 @@
     if (!message || !message.type) return false;
 
     if (message.type === "xns-start-queue") {
-      if (state.running) {
+      if (state.running || state.accepting) {
         sendResponse({ ok: false, error: "队列正在运行。" });
         return false;
       }
-
-      startQueue(message.items || [], message.options || {});
-      sendResponse({ ok: true });
-      return false;
+      state.accepting = true;
+      acceptOriginalQueue(message.items || [], message.options || {})
+        .then((result) => sendResponse(result))
+        .catch((error) => sendResponse({ ok: false, code: error.code || "QUEUE_START_FAILED", error: error.message || String(error) }))
+        .finally(() => {
+          state.accepting = false;
+        });
+      return true;
     }
 
     if (message.type === "xns-stop-queue") {
       state.stopRequested = true;
+      state.status = "stopping";
       publishState("stopping", "收到停止请求，当前步骤结束后停止。");
       sendResponse({ ok: true });
       return false;
@@ -87,6 +99,10 @@
         ok: true,
         running: state.running,
         stopRequested: state.stopRequested,
+        status: state.status,
+        runId: state.runId,
+        queueSignature: state.queueSignature,
+        items: state.items,
         progress: state.progress,
         log: state.log
       });
@@ -96,33 +112,61 @@
     return false;
   });
 
-  async function startQueue(rawItems, rawOptions) {
+  async function acceptOriginalQueue(rawItems, rawOptions) {
     const deliveryMode = normalizeDeliveryMode(rawOptions.deliveryMode);
-    let items;
-    try {
-      items = normalizeIncomingItems(rawItems, deliveryMode);
-    } catch (error) {
-      await publishState("error", error.message);
-      return;
-    }
+    const items = normalizeIncomingItems(rawItems, deliveryMode);
+    const queueSignature = XnsRun.stableQueueSignature(rawItems);
+    const existing = (await chrome.storage.local.get(RUN_STATE_KEY))[RUN_STATE_KEY] || null;
+    const startPolicy = XnsRun.assertStartAllowed(existing, queueSignature, { resume: Boolean(rawOptions.resume) });
 
-    const delayMs = Math.max(600, Number(rawOptions.delayMs || 1200));
     state.running = true;
     state.stopRequested = false;
-    state.log = [];
-    state.progress = { current: 0, total: items.length };
+    state.status = "running";
+    state.runId = XnsRun.createRunId(startPolicy.mode === "resume" ? "original-resume" : "original");
+    state.tabId = Number.isInteger(Number(rawOptions.tabId)) ? Number(rawOptions.tabId) : existing?.tabId || null;
+    state.queueSignature = queueSignature;
+    state.items = buildOriginalRunItems(items, startPolicy.mode === "resume" ? existing?.items : []);
+    state.log = startPolicy.mode === "resume" ? [...(existing?.log || [])].slice(-80) : [];
+    state.progress = {
+      current: state.items.filter((item) => isOriginalTerminalStatus(item.status)).length,
+      total: items.length
+    };
 
-    await publishState("running", `${deliveryMode === "draft" ? "开始保存草稿" : "开始排程"}：共 ${items.length} 条。`);
+    try {
+      await publishState("running", startPolicy.mode === "resume"
+        ? `从失败项恢复：共 ${items.length} 条。`
+        : `${deliveryMode === "draft" ? "开始保存草稿" : "开始排程"}：共 ${items.length} 条。`);
+    } catch (error) {
+      state.running = false;
+      state.stopRequested = false;
+      state.status = "failed";
+      throw error;
+    }
+    void executeOriginalQueue(items, { deliveryMode, delayMs: Math.max(600, Number(rawOptions.delayMs || 1200)) });
+    return { ok: true, runId: state.runId, mode: startPolicy.mode };
+  }
+
+  async function executeOriginalQueue(items, { deliveryMode, delayMs }) {
 
     try {
       for (let index = 0; index < items.length; index += 1) {
         if (state.stopRequested) break;
         const item = items[index];
-        state.progress = { current: index + 1, total: items.length };
+        const tracked = state.items[index];
+        if (isOriginalTerminalStatus(tracked?.status)) continue;
+        tracked.status = "processing";
+        tracked.error = "";
+        state.progress = {
+          current: state.items.filter((candidate) => isOriginalTerminalStatus(candidate.status)).length,
+          total: items.length
+        };
         const itemTarget = item.deliveryMode === "draft" ? "保存草稿" : formatDateTime(item.date);
         await addLog(`START ${index + 1}/${items.length} ${itemTarget} ${item.id || ""}`.trim());
         await publishState("running", `正在处理 ${index + 1}/${items.length}：${itemTarget}`);
         await processOne(item);
+        tracked.status = item.deliveryMode === "draft" ? "drafted" : "scheduled";
+        tracked.completedAt = Date.now();
+        state.progress.current = state.items.filter((candidate) => isOriginalTerminalStatus(candidate.status)).length;
         await addLog(`DONE ${index + 1}/${items.length}`);
         await sleep(delayMs);
       }
@@ -130,6 +174,7 @@
       const wasStopped = state.stopRequested;
       state.running = false;
       state.stopRequested = false;
+      state.status = wasStopped ? "stopped" : "done";
       await publishState(
         wasStopped ? "stopped" : "done",
         wasStopped
@@ -140,13 +185,39 @@
       );
     } catch (error) {
       await addLog(`ERROR ${error.message}`);
+      const processing = state.items.find((item) => item.status === "processing");
+      if (processing) {
+        processing.status = "failed";
+        processing.error = error.message || String(error);
+      }
       state.running = false;
       state.stopRequested = false;
-      await publishState("error", `中断：${error.message}`);
+      state.status = "failed";
+      await publishState("failed", `中断：${error.message}`);
     } finally {
       state.running = false;
       state.stopRequested = false;
     }
+  }
+
+  function buildOriginalRunItems(items, previousItems = []) {
+    const previousById = new Map(previousItems.map((item) => [item.id, item]));
+    return items.map((item) => {
+      const previous = previousById.get(item.id);
+      const status = isOriginalTerminalStatus(previous?.status) ? previous.status : "queued";
+      return {
+        id: item.id,
+        deliveryMode: item.deliveryMode,
+        dateMs: item.date ? item.date.getTime() : null,
+        status,
+        error: "",
+        completedAt: status === "queued" ? null : previous.completedAt || null
+      };
+    });
+  }
+
+  function isOriginalTerminalStatus(status) {
+    return status === "scheduled" || status === "drafted";
   }
 
   function normalizeDeliveryMode(value) {
@@ -196,11 +267,16 @@
   }
 
   async function publishState(status, message) {
+    state.status = status;
     const payload = {
       status,
       message,
       running: state.running,
       stopRequested: state.stopRequested,
+      runId: state.runId,
+      tabId: state.tabId,
+      queueSignature: state.queueSignature,
+      items: state.items.map((item) => ({ ...item })),
       progress: state.progress,
       log: state.log.slice(-80),
       updatedAt: Date.now()
@@ -388,7 +464,7 @@
       await sleep(500);
     }
 
-    if (document.contains(editable) && isVisible(editable) && comparableComposerText(getComposerText(editable))) {
+    if (document.contains(editable) && isVisible(editable)) {
       throw replyError("REPLY_DISCARD_FAILED", "无法关闭待跳过的回复草稿，队列已停止以避免弹出离站确认。");
     }
   }
@@ -741,13 +817,23 @@
   async function publishScheduledPost(editable) {
     const scope = getComposerScope(editable);
     const button = await waitFor(() => {
-      const candidate = findButtonByText(["Schedule", "定时发送", "安排", "排程"], scope)
-        || findVisible(['[data-testid="tweetButton"]', '[data-testid="tweetButtonInline"]'], scope);
-      return candidate && !isDisabled(candidate) ? candidate : null;
+      const buttons = [...scope.querySelectorAll('button,[role="button"]')].filter(isVisible);
+      return buttons.find((candidate) => {
+        const label = candidate.innerText || candidate.getAttribute("aria-label") || "";
+        return !isDisabled(candidate) && XnsReply.isSafeScheduleAction(label);
+      }) || null;
     }, 10_000, "找不到最终的 Schedule 按钮");
 
+    const label = button.innerText || button.getAttribute("aria-label") || "";
+    if (!XnsReply.isSafeScheduleAction(label)) {
+      throw new Error("最终按钮不是明确的原生排期操作，已停止且未立即发布。");
+    }
     realClick(button);
-    await sleep(2_200);
+    await waitFor(
+      () => !document.contains(editable) || !isVisible(editable) || comparableComposerText(getComposerText(editable)).length === 0,
+      12_000,
+      "点击排期后无法确认编辑器已关闭或清空，请到 X 定时列表人工复核。"
+    );
   }
 
   async function saveDraftPost(editable) {

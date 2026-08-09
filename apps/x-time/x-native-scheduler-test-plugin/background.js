@@ -1,9 +1,12 @@
-importScripts("reply-core.js");
+importScripts("run-core.js", "reply-core.js");
 
 const REPLY_RUN_STATE_KEY = "xns.replyRunState";
+const ORIGINAL_RUN_STATE_KEY = "xns.runState";
 const REPLY_NEXT_ALARM = "xns.reply.next";
 let schedulerWindowId = null;
 let replyDispatchPromise = null;
+let replyStartInProgress = false;
+let lastActiveXTabId = null;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || !message.type) return false;
@@ -38,6 +41,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "xns-get-target-x-tab") {
+    respondAsync(getTargetXTab(), sendResponse);
+    return true;
+  }
+
   return false;
 });
 
@@ -68,16 +76,23 @@ chrome.windows.onRemoved.addListener((windowId) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === "loading") runEventTask(failOriginalRunForTab(tabId, "目标 X 页面已刷新或跳转。"), "标记原创队列中断");
   if (changeInfo.status !== "complete") return;
-  void maybeDispatchReply(tabId, tab);
+  if (tab.active && isXUrl(tab.url)) lastActiveXTabId = tabId;
+  runEventTask(maybeDispatchReply(tabId, tab), "分发回复任务");
+});
+
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  runEventTask(rememberActiveXTab(tabId), "记录目标 X 标签页");
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  void failReplyRunForClosedTab(tabId);
+  runEventTask(failReplyRunForClosedTab(tabId), "标记回复队列中断");
+  runEventTask(failOriginalRunForTab(tabId, "目标 X 标签页已关闭。"), "标记原创队列中断");
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === REPLY_NEXT_ALARM) void navigateToCurrentReply();
+  if (alarm.name === REPLY_NEXT_ALARM) runEventTask(dispatchReplySafely(() => navigateToCurrentReply()), "执行回复排期闹钟");
 });
 
 async function focusSenderTab(sender) {
@@ -87,6 +102,31 @@ async function focusSenderTab(sender) {
     await chrome.windows.update(tab.windowId, { focused: true });
   }
   await chrome.tabs.update(tab.id, { active: true });
+}
+
+async function rememberActiveXTab(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab && isXUrl(tab.url)) lastActiveXTabId = tabId;
+}
+
+async function getTargetXTab() {
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ["normal"] });
+  const matches = windows.flatMap((window) => window.tabs || []).filter((tab) => isXUrl(tab.url));
+  const lastFocusedWindow = await chrome.windows.getLastFocused({ populate: true, windowTypes: ["normal"] }).catch(() => null);
+  const focusedActive = (lastFocusedWindow?.tabs || []).find((tab) => tab.active && isXUrl(tab.url));
+  const remembered = matches.find((tab) => tab.id === lastActiveXTabId);
+  const target = focusedActive || remembered || (matches.length === 1 ? matches.at(0) : null);
+  return {
+    ok: true,
+    tab: target || null,
+    matchCount: matches.length,
+    ambiguous: matches.length > 1 && !target,
+    matches: matches.map((tab) => ({ id: tab.id, title: tab.title || "", url: tab.url || "" }))
+  };
+}
+
+function isXUrl(url) {
+  return /^https:\/\/(?:www\.)?(?:x|twitter)\.com\//i.test(String(url || ""));
 }
 
 async function insertTextViaDebugger(sender, text) {
@@ -105,14 +145,39 @@ async function insertTextViaDebugger(sender, text) {
 }
 
 async function startReplyQueue(message) {
+  if (replyStartInProgress) {
+    const error = new Error("回复队列正在启动，请勿重复点击。");
+    error.code = "RUN_ALREADY_ACTIVE";
+    throw error;
+  }
+  replyStartInProgress = true;
+  try {
+    return await startReplyQueueUnlocked(message);
+  } finally {
+    replyStartInProgress = false;
+  }
+}
+
+async function startReplyQueueUnlocked(message) {
   const tabId = Number(message.tabId);
   if (!Number.isInteger(tabId)) throw new Error("回复队列缺少目标 X 标签页。");
+  const queueSignature = XnsRun.stableQueueSignature(message.items || []);
+  const existing = await readReplyState();
+  const guardedExisting = existing && !existing.queueSignature
+    ? { ...existing, queueSignature: XnsRun.stableQueueSignature(existing.items || []) }
+    : existing;
+  XnsRun.assertStartAllowed(guardedExisting, queueSignature);
   await chrome.alarms.clear(REPLY_NEXT_ALARM);
   let state = XnsReply.createReplyRunState(message.items || [], {
     tabId,
     delayMs: message.delayMs,
     now: Date.now()
   });
+  state = {
+    ...state,
+    runId: XnsRun.createRunId("reply"),
+    queueSignature
+  };
   state = await persistReplyState(state, `开始回复排期：共 ${state.items.length} 条。`, `START ${state.items.length}`);
   await navigateToCurrentReply(state);
   return { ok: true, state };
@@ -135,9 +200,12 @@ async function stopReplyQueue() {
 async function resumeReplyQueue(tabId) {
   const state = await readReplyState();
   if (!state) throw new Error("没有可恢复的回复队列。");
-  if (state.status === "done") return { ok: true, state };
+  const queueSignature = state.queueSignature || XnsRun.stableQueueSignature(state.items || []);
+  XnsRun.assertStartAllowed(state, queueSignature, { resume: true });
   const resumed = XnsReply.resumeReplyRunState({
     ...state,
+    queueSignature,
+    runId: XnsRun.createRunId("reply-resume"),
     tabId: Number.isInteger(Number(tabId)) ? Number(tabId) : state.tabId
   });
   const next = await persistReplyState(resumed, `从第 ${resumed.currentIndex + 1} 条恢复回复排期。`, `RESUME ${resumed.currentIndex + 1}`);
@@ -170,7 +238,7 @@ async function maybeDispatchReply(tabId, tab) {
   replyDispatchPromise = processCurrentReply(state, item, tabId)
     .catch(async (error) => {
       const latest = await readReplyState();
-      if (!latest) return;
+      if (!latest || (state.runId && latest.runId && latest.runId !== state.runId)) return;
       const failed = XnsReply.markReplyFailed(latest, item.id, error);
       await persistReplyState(failed, `回复排期中断：${error.message || String(error)}`, `ERROR ${item.id} ${error.message || String(error)}`);
     })
@@ -199,7 +267,8 @@ async function processCurrentReply(state, item, tabId) {
     if (response?.code === "REPLY_SCHEDULE_UNAVAILABLE") {
       await completeCurrentReply(item, {
         outcome: "skipped",
-        reason: response.error || "回复编辑器没有原生排期按钮。"
+        reason: response.error || "回复编辑器没有原生排期按钮。",
+        runId: state.runId
       });
       return;
     }
@@ -208,12 +277,13 @@ async function processCurrentReply(state, item, tabId) {
     throw error;
   }
 
-  await completeCurrentReply(item, { outcome: "scheduled" });
+  await completeCurrentReply(item, { outcome: "scheduled", runId: state.runId });
 }
 
-async function completeCurrentReply(item, { outcome, reason = "" }) {
+async function completeCurrentReply(item, { outcome, reason = "", runId = "" }) {
   const latest = await readReplyState();
   if (!latest) throw new Error("回复队列状态丢失。");
+  if (runId && latest.runId && latest.runId !== runId) throw new Error("回复队列运行标识已变化，已忽略旧任务结果。");
   const itemIndex = latest.items.findIndex((candidate) => candidate.id === item.id);
   let advanced = outcome === "skipped"
     ? XnsReply.markReplySkipped(latest, item.id, reason, Date.now())
@@ -246,7 +316,7 @@ async function ensureContentScriptInTab(tabId) {
   } catch (_error) {
     // Inject below when the declared content script has not responded yet.
   }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["reply-core.js", "content.js"] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["run-core.js", "reply-core.js", "content.js"] });
 }
 
 function tabMatchesReply(tab, item) {
@@ -268,6 +338,26 @@ async function failReplyRunForClosedTab(tabId) {
   await persistReplyState(failed, "回复排期中断：目标 X 标签页已关闭。", `ERROR ${item.id} TAB_CLOSED`);
 }
 
+async function failOriginalRunForTab(tabId, reason) {
+  const state = (await chrome.storage.local.get(ORIGINAL_RUN_STATE_KEY))[ORIGINAL_RUN_STATE_KEY];
+  if (!state || state.tabId !== tabId || !["running", "stopping"].includes(state.status)) return;
+  const items = (state.items || []).map((item) => (
+    item.status === "processing" ? { ...item, status: "failed", error: reason } : { ...item }
+  ));
+  await chrome.storage.local.set({
+    [ORIGINAL_RUN_STATE_KEY]: {
+      ...state,
+      items,
+      status: "failed",
+      running: false,
+      stopRequested: false,
+      message: `原创队列中断：${reason}`,
+      log: [...(state.log || []), `[${new Date().toLocaleTimeString()}] ERROR ${reason}`].slice(-80),
+      updatedAt: Date.now()
+    }
+  });
+}
+
 async function readReplyState() {
   return (await chrome.storage.local.get(REPLY_RUN_STATE_KEY))[REPLY_RUN_STATE_KEY] || null;
 }
@@ -283,8 +373,31 @@ async function persistReplyState(state, message, logEntry) {
   return next;
 }
 
+async function dispatchReplySafely(task) {
+  try {
+    await task();
+  } catch (error) {
+    const state = await readReplyState().catch(() => null);
+    if (!state || state.status !== "running") return;
+    const item = state.items[state.currentIndex];
+    if (!item) return;
+    const failed = XnsReply.markReplyFailed(state, item.id, error);
+    await persistReplyState(
+      failed,
+      `回复排期中断：${error.message || String(error)}`,
+      `ERROR ${item.id} ${error.message || String(error)}`
+    );
+  }
+}
+
 function respondAsync(promise, sendResponse) {
   promise
     .then((result) => sendResponse(result === undefined ? { ok: true } : result))
-    .catch((error) => sendResponse({ ok: false, error: error.message || String(error) }));
+    .catch((error) => sendResponse({ ok: false, code: error.code || "BACKGROUND_ERROR", error: error.message || String(error) }));
+}
+
+function runEventTask(promise, label) {
+  Promise.resolve(promise).catch((error) => {
+    console.error(`[XNS] ${label}失败`, error);
+  });
 }

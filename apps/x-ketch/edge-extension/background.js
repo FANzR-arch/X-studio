@@ -1,5 +1,7 @@
+import { createTaskPool } from "./task-pool.js";
+
 const LOCAL = "http://127.0.0.1:3040";
-const CONTENT_SCRIPT_VERSION = "0.4.1";
+const CONTENT_SCRIPT_VERSION = "0.4.2";
 
 const captureState = {
   id: null,
@@ -411,6 +413,7 @@ async function captureCurrentPage(config) {
     return;
   }
   const maxScrolls = Math.max(0, Number(config.maxScrolls) || 0);
+  const savePool = createTaskPool({ concurrency: 3, maxPending: 18 });
   log(`capturing current tab only: ${url}`);
   for (let index = 0; !captureState.stopRequested && index <= maxScrolls; index += 1) {
     const currentTab = await chrome.tabs.get(tabId).catch(() => null);
@@ -428,13 +431,34 @@ async function captureCurrentPage(config) {
         log(`skipped ${itemUrl}: visible post data unavailable`);
         continue;
       }
-      await saveExtractedPost(post, currentUrl, config.options || {});
-      await delay(100);
+      await savePool.waitForCapacity();
+      if (captureState.stopRequested) {
+        break;
+      }
+      rememberSeen(itemUrl);
+      savePool.submit(async () => {
+        try {
+          const result = await savePost(post, currentUrl, config.options || {});
+          if (result.skipped) {
+            captureState.skipped += 1;
+            log(`skipped ${result.postId || post.post_id}: ${result.reason}`);
+          } else {
+            captureState.saved += 1;
+            log(`saved ${result.postId}: ${result.markdownPath}`);
+          }
+        } catch (error) {
+          captureState.failed += 1;
+          log(`failed ${itemUrl}: ${error.message || String(error)}`);
+        }
+      }).catch(() => {});
     }
     if (!captureState.stopRequested) {
       await sendToTab(tabId, { type: "xketch-scroll-once", delayMs: config.delayMs || 1200 });
-      await delay(250);
     }
+  }
+  if (savePool.pendingCount > 0) {
+    log(`waiting for ${savePool.pendingCount} queued saves`);
+    await savePool.onIdle();
   }
 }
 

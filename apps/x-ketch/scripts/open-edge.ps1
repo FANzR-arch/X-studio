@@ -1,8 +1,11 @@
 param(
-  [string]$Url = "http://127.0.0.1:3040"
+  [string]$Url = "http://127.0.0.1:3040",
+  [int]$DelaySeconds = 2
 )
 
-Start-Sleep -Seconds 2
+if ($DelaySeconds -gt 0) {
+  Start-Sleep -Seconds $DelaySeconds
+}
 
 $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) | Where-Object { $_ }
 $edgePaths = $roots | ForEach-Object { Join-Path $_ "Microsoft\Edge\Application\msedge.exe" }

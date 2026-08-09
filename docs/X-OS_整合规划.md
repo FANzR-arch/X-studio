@@ -1,6 +1,6 @@
 # X-OS 整合规划：五个项目合并为个人 X 运营操作系统
 
-> 起草：2026-07-10 · 状态：待 Phil 确认
+> 起草：2026-07-10 · 2026-08-09 更新：Phil 已确认统一为 `X-studio` GitHub 仓库；三个旧仓库的代码与历史迁入 `apps/`，本文其余内容保留为产品架构依据。
 > 工作名 X-OS，可改。定位：一套服务 Phil 主账号、可参数化复用到 Lucius/Boyuan 客户账号的 X 内容运营系统。
 
 ---
@@ -104,7 +104,7 @@ X-ketch 现状够用。整合动作：
 ## 四、落地目录结构
 
 ```
-D:\00_Formula\03_Coding\X-OS\          ← 新仓库：编排层 + 数据
+D:\00_Formula\03_Coding\Xstudio\      ← 唯一仓库：应用 + 编排层 + 本地数据
 ├── README.md                          ← 系统总说明 + 数据流图
 ├── profiles\
 │   └── phil\
@@ -124,7 +124,7 @@ D:\00_Formula\03_Coding\X-OS\          ← 新仓库：编排层 + 数据
     ├── 队列格式规范.md                ← 从 X-time 收编，唯一真源
     └── clipping落盘规范.md            ← 从 Boyuan 收编
 
-不动的：X-ketch / X-time / Xheat 三个仓库原地保留，只被 X-OS 引用。
+已迁入：X-ketch / X-time / Xheat 位于 `apps/`，旧仓库只在迁移验证期间保留，验证后删除。
 Philthink vault：风格 DNA、质检链、资产库、已发布复盘留在 vault（真源），
 X-OS 的 skill 通过路径指针读取。skill 可用 dbs-bridge 桥接进各 Agent 工作台。
 ```

@@ -1,5 +1,5 @@
 (() => {
-  const SCRIPT_VERSION = "0.4.1";
+  const SCRIPT_VERSION = "0.4.2";
   if (window.__xKetchContentVersion === SCRIPT_VERSION) {
     return;
   }
@@ -220,18 +220,26 @@
       || value.includes("\u5c55\u958b");
   }
 
-  async function clickShowMore(scope = document) {
+  async function clickShowMore(scope = document, options = {}) {
     const root = scope || document;
+    const requestedMax = Number(options.maxClicks);
+    const maxClicks = Number.isFinite(requestedMax) ? Math.max(0, Math.floor(requestedMax)) : 6;
     const candidates = [...root.querySelectorAll('button, div[role="button"]')]
       .filter((node) => isShowMoreText(node.innerText));
-    for (const node of candidates.slice(0, 6)) {
+    let clicked = 0;
+    for (const node of candidates.slice(0, maxClicks)) {
       try {
         node.click();
-        await sleep(250);
+        clicked += 1;
       } catch {
         // ignore
       }
     }
+    const settleMs = options.settleMs === undefined ? 120 : Math.max(0, Number(options.settleMs) || 0);
+    if (clicked > 0 && settleMs > 0) {
+      await sleep(settleMs);
+    }
+    return clicked;
   }
 
   function extractArticle(article, options = {}) {
@@ -459,9 +467,46 @@
   }
 
   async function expandedVisibleArticles() {
-    await clickShowMore(document);
-    await sleep(250);
+    const articles = [...document.querySelectorAll("article")].filter((article) => visible(article));
+    let remaining = 6;
+    let clicked = 0;
+    for (const article of articles) {
+      if (remaining <= 0) {
+        break;
+      }
+      const articleClicks = await clickShowMore(article, { maxClicks: remaining, settleMs: 0 });
+      clicked += articleClicks;
+      remaining -= articleClicks;
+    }
+    if (clicked > 0) {
+      await sleep(120);
+    }
     return extractVisibleArticles();
+  }
+
+  function waitForNewStatus(previousUrls, timeoutMs) {
+    const previous = new Set(previousUrls);
+    return new Promise((resolve) => {
+      let finished = false;
+      let timer = null;
+      const root = document.body || document.documentElement;
+      const observer = new MutationObserver(() => {
+        if (collectStatusUrls().some((url) => !previous.has(url))) {
+          finish(true);
+        }
+      });
+      function finish(foundNewStatus) {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(foundNewStatus);
+      }
+      observer.observe(root, { childList: true, subtree: true });
+      timer = setTimeout(() => finish(false), timeoutMs);
+    });
   }
 
   async function scrollExtract({ scrolls = 4, delayMs = 1400 } = {}) {
@@ -471,16 +516,25 @@
         seen.set(post.post_id, post);
       }
       if (index < scrolls) {
+        const previousUrls = collectStatusUrls();
         window.scrollBy({ top: Math.round(window.innerHeight * 0.85), behavior: "smooth" });
-        await sleep(delayMs + Math.round(Math.random() * 350));
+        const foundNewStatus = await waitForNewStatus(previousUrls, delayMs + Math.round(Math.random() * 200));
+        if (foundNewStatus) {
+          await sleep(150);
+        }
       }
     }
     return [...seen.values()];
   }
 
   async function scrollOnce(delayMs = 1400) {
+    const previousUrls = collectStatusUrls();
     window.scrollBy({ top: Math.round(window.innerHeight * 0.85), behavior: "smooth" });
-    await sleep(delayMs + Math.round(Math.random() * 350));
+    const timeoutMs = Math.max(600, Number(delayMs) || 1400) + Math.round(Math.random() * 200);
+    const foundNewStatus = await waitForNewStatus(previousUrls, timeoutMs);
+    if (foundNewStatus) {
+      await sleep(150);
+    }
     return (await expandedVisibleArticles()).length;
   }
 

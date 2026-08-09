@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Native Scheduler Test Plugin",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Local original-post and text-reply queues using X's native scheduler with selectable target timezones.",
   "permissions": [
     "activeTab",
@@ -22,6 +22,7 @@
         "https://twitter.com/*"
       ],
       "js": [
+        "run-core.js",
         "reply-core.js",
         "content.js"
       ],

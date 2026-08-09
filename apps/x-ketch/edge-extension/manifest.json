@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Ketch Edge Capture",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Capture visible X posts from the signed-in Edge tab and save them through the local X Ketch service.",
   "icons": {
     "16": "icons/icon16.png",
@@ -33,7 +33,8 @@
     }
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "action": {
     "default_title": "X Ketch",

@@ -25,7 +25,7 @@ This implementation is original. Similar GitHub projects were reviewed for produ
 1. Open `chrome://extensions` or `edge://extensions`.
 2. Enable developer mode.
 3. Choose "Load unpacked".
-4. Select this folder: `D:\00_Formula\03_Coding\Xheat`.
+4. Select this folder: `D:\00_Formula\03_Coding\Xstudio\apps\xheat`.
 5. Open or refresh `https://x.com`.
 
 ## How the score works

@@ -115,6 +115,32 @@ test("creates deterministic signed jitter between five and twenty minutes", () =
   assert.ok(values.some(value => value > 0));
 });
 
+test("rejects an effective range whose end is already before the adjusted start", () => {
+  assert.throws(() => tz.resolveEffectiveRange({
+    configuredStart: new Date(2026, 5, 18, 8, 0),
+    configuredEnd: new Date(2026, 5, 18, 12, 0),
+    minimumStart: new Date(2026, 5, 18, 16, 1)
+  }), /结束时间必须晚于当前可用开始时间/);
+});
+
+test("keeps jitter inside the effective scheduling window", () => {
+  const base = new Date(2026, 5, 19, 8, 5);
+  const result = tz.applyBoundedJitter(base, 20, {
+    start: new Date(2026, 5, 19, 8, 0),
+    end: new Date(2026, 5, 19, 8, 10)
+  });
+  assert.equal(formatWall(result), "2026-06-19 08:10");
+});
+
+test("does not let negative jitter erase the adaptive lead time", () => {
+  const base = new Date(2026, 5, 19, 16, 10);
+  const result = tz.applyBoundedJitter(base, -20, {
+    start: new Date(2026, 5, 19, 16, 10),
+    end: new Date(2026, 5, 19, 23, 0)
+  });
+  assert.equal(formatWall(result), "2026-06-19 16:10");
+});
+
 function formatWall(date) {
   const pad = value => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;

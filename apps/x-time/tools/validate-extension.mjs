@@ -51,8 +51,12 @@ function validateManifest() {
 
   for (const script of manifest.content_scripts || []) {
     for (const file of script.js || []) assertExtensionFile(file, "content script");
+    const runCoreIndex = (script.js || []).indexOf("run-core.js");
     const replyCoreIndex = (script.js || []).indexOf("reply-core.js");
     const contentIndex = (script.js || []).indexOf("content.js");
+    if (contentIndex >= 0 && (runCoreIndex < 0 || runCoreIndex > contentIndex)) {
+      errors.push("run-core.js must load before content.js");
+    }
     if (contentIndex >= 0 && (replyCoreIndex < 0 || replyCoreIndex > contentIndex)) {
       errors.push("reply-core.js must load before content.js");
     }
@@ -62,7 +66,7 @@ function validateManifest() {
 }
 
 function validateJavaScriptSyntax() {
-  for (const file of ["background.js", "content.js", "popup.js", "timezone-core.js", "reply-core.js"]) {
+  for (const file of ["background.js", "content.js", "popup.js", "timezone-core.js", "run-core.js", "reply-core.js"]) {
     const absolute = join(extensionDir, file);
     assertExists(absolute, file);
     const result = spawnSync(process.execPath, ["--check", absolute], { encoding: "utf8" });
@@ -123,11 +127,13 @@ function validatePopupResources() {
 
   const popupHtml = readFileSync(popupPath, "utf8");
   const timezoneScriptIndex = popupHtml.indexOf('<script src="timezone-core.js"></script>');
+  const runScriptIndex = popupHtml.indexOf('<script src="run-core.js"></script>');
   const replyScriptIndex = popupHtml.indexOf('<script src="reply-core.js"></script>');
   const popupScriptIndex = popupHtml.indexOf('<script type="module" src="popup.js"></script>');
   if (timezoneScriptIndex < 0) errors.push("popup.html must load timezone-core.js");
+  if (runScriptIndex < 0) errors.push("popup.html must load run-core.js");
   if (replyScriptIndex < 0) errors.push("popup.html must load reply-core.js");
-  if (popupScriptIndex >= 0 && (timezoneScriptIndex > popupScriptIndex || replyScriptIndex > popupScriptIndex)) {
+  if (popupScriptIndex >= 0 && (timezoneScriptIndex > popupScriptIndex || runScriptIndex > popupScriptIndex || replyScriptIndex > popupScriptIndex)) {
     errors.push("popup shared scripts must load before popup.js");
   }
   if (!/<div id="targetTimezoneGroup" class="schedule-group">/.test(popupHtml)) {
@@ -169,8 +175,11 @@ function validatePopupResources() {
   }
 
   const backgroundJs = readFileSync(join(extensionDir, "background.js"), "utf8");
-  if (!backgroundJs.includes('importScripts("reply-core.js")')) {
-    errors.push("background.js must import reply-core.js");
+  if (!backgroundJs.includes('importScripts("run-core.js", "reply-core.js")')) {
+    errors.push("background.js must import run-core.js and reply-core.js");
+  }
+  if (!popupJs.includes('files: ["run-core.js", "reply-core.js", "content.js"]')) {
+    errors.push("manual content injection must load run-core.js and reply-core.js before content.js");
   }
 
   const timezoneCoreJs = readFileSync(join(extensionDir, "timezone-core.js"), "utf8");

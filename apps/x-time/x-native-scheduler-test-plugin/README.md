@@ -13,7 +13,7 @@
 5. 选择这个文件夹：
 
 ```text
-D:\00_Formula\03_Coding\X-time\x-native-scheduler-test-plugin
+D:\00_Formula\03_Coding\Xstudio\apps\x-time\x-native-scheduler-test-plugin
 ```
 
 ## 操作流程
@@ -27,6 +27,8 @@ D:\00_Formula\03_Coding\X-time\x-native-scheduler-test-plugin
 7. 预览目标时间和本机换算时间后点击“开始”。
 8. 查看执行日志；回复失败后使用“从失败项继续”，已成功项目不会重复。
 9. 完成后打开 X 的 `Unsent posts / Scheduled` 或草稿列表复核。
+
+多个 X 标签页同时存在时，开始或恢复前会明确显示目标标签页并要求确认。运行中插件会禁止重复开始和修改队列；原创任务也保存逐条状态，页面刷新或标签页关闭后可用“继续原创”恢复。
 
 页面右下角不会出现 `XQ` 图标，所有操作都从插件独立窗口进入。
 
@@ -113,6 +115,8 @@ scheduled_at: 2026-06-19 15:30
 
 自动时间波动默认启用，插件会给每条系统自动生成的时间加入前后 `5-20` 分钟偏移；预览会显示实际偏移。可以在“高级规则”中关闭或调整范围，文档指定和手动指定时间不会被随机改动。
 
+“排期结束”是硬上限。时间波动会被限制在实际可用窗口中；开始时间调整后若已经晚于结束时间，或固定间隔无法容纳全部队列，插件会停止并提示调整范围。
+
 如果后续自动排期超过当天窗口，插件会顺延到次日发布窗口继续排列。
 
 ## AI 写作规范
@@ -120,13 +124,13 @@ scheduled_at: 2026-06-19 15:30
 插件窗口里的“复制 AI 提示词”会把当前推荐规则复制到剪贴板。也可以把这个文件复制给 AI，让它按插件格式生成帖子：
 
 ```text
-D:\00_Formula\03_Coding\X-time\X_POST_QUEUE_FORMAT_SKILL.md
+D:\00_Formula\03_Coding\Xstudio\apps\x-time\X_POST_QUEUE_FORMAT_SKILL.md
 ```
 
 插件内置模板和仓库示例保持一致：
 
 ```text
-D:\00_Formula\03_Coding\X-time\x-native-scheduler-test-plugin\sample_queue.md
+D:\00_Formula\03_Coding\Xstudio\apps\x-time\x-native-scheduler-test-plugin\sample_queue.md
 ```
 
 ## 模拟测试文件
@@ -134,14 +138,14 @@ D:\00_Formula\03_Coding\X-time\x-native-scheduler-test-plugin\sample_queue.md
 可直接测试图片和纯文本：
 
 ```text
-D:\00_Formula\03_Coding\X-time\simulated_x_post_queue.md
-D:\00_Formula\03_Coding\X-time\test-media\sample-image.png
+D:\00_Formula\03_Coding\Xstudio\apps\x-time\simulated_x_post_queue.md
+D:\00_Formula\03_Coding\Xstudio\apps\x-time\test-media\sample-image.png
 ```
 
 视频格式示例：
 
 ```text
-D:\00_Formula\03_Coding\X-time\simulated_x_post_queue_with_video.md
+D:\00_Formula\03_Coding\Xstudio\apps\x-time\simulated_x_post_queue_with_video.md
 ```
 
 视频示例需要你自己放一个小 MP4 到 `test-media`，文件名为 `sample-video.mp4`。
@@ -151,7 +155,7 @@ D:\00_Formula\03_Coding\X-time\simulated_x_post_queue_with_video.md
 从仓库根目录运行：
 
 ```powershell
-node --test tests/reply-core.test.cjs tests/timezone-core.test.cjs
+node --test tests/reply-core.test.cjs tests/timezone-core.test.cjs tests/run-core.test.cjs tests/execution-safety.test.cjs
 node tools/validate-extension.mjs
 ```
 

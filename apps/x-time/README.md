@@ -44,9 +44,13 @@ x-native-scheduler-test-plugin/
 8. 点击“开始”。回复任务会逐条打开目标帖子并尝试使用回复框里的原生排期。
 9. 完成后到 X 的 `Unsent posts / Scheduled` 或草稿列表里复核。
 
+如果浏览器中同时存在多个 X 标签页，插件会显示本次选中的标签页并要求确认，避免在错误账号或窗口执行。运行期间会锁定队列编辑和重复开始；原创与回复任务中断后都可使用“继续原创 / 继续回复”，已完成项不会重复执行。
+
 自动排期默认使用“今天智能开始”：如果目标时区当前时间仍在每日窗口内，首批从当前时间加 10 分钟开始；如果已超过每日结束时间，则从次日的每日开始时间继续。也可以切换为“固定每日开始时间”。
 
 系统自动生成的排期默认启用 `5-20` 分钟时间波动，每条会确定性地随机提前或延后；文档指定和手动指定时间不会被修改。可在“高级规则”中关闭或调整范围。
+
+用户填写“排期结束”后，该时间是硬上限：自动时间波动不会越过开始/结束范围，范围已过期或容量不足时插件会直接报错，不会静默顺延。
 
 ## 队列格式
 
@@ -103,7 +107,7 @@ zip 属于可重新生成的本地交付物，默认不提交到 Git。
 提交前至少做一次轻量检查：
 
 ```powershell
-node --test tests/reply-core.test.cjs tests/timezone-core.test.cjs
+node --test tests/reply-core.test.cjs tests/timezone-core.test.cjs tests/run-core.test.cjs tests/execution-safety.test.cjs
 node tools/validate-extension.mjs
 node --check x-native-scheduler-test-plugin/background.js
 node --check x-native-scheduler-test-plugin/content.js

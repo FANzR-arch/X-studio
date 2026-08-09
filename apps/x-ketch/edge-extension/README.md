@@ -7,7 +7,7 @@
 先运行一次：
 
 ```powershell
-cd D:\00_Formula\03_Coding\X-ketch
+cd D:\00_Formula\03_Coding\Xstudio\apps\x-ketch
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-xketch-protocol.ps1
 ```
 
@@ -27,7 +27,7 @@ npm run ui
 4. 选择这个目录：
 
 ```text
-D:\00_Formula\03_Coding\X-ketch\edge-extension
+D:\00_Formula\03_Coding\Xstudio\apps\x-ketch\edge-extension
 ```
 
 ## 抓取流程
